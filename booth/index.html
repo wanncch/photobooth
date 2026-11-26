@@ -1,0 +1,185 @@
+<!doctype html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+<meta name="theme-color" content="#EDE7FF">
+<title>Photobooth</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,700..800&family=Plus+Jakarta+Sans:wght@500;600;700;800&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="./style.css">
+</head>
+<body>
+
+<!-- 1. Sambut -->
+<section class="screen active" id="welcome">
+  <div class="topbar" style="position: relative; z-index: 2">
+    <div class="logo"><svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 0C13 7 17 11 24 12C17 13 13 17 12 24C11 17 7 13 0 12C7 11 11 7 12 0Z" fill="#FF5CA8"/></svg><b class="disp" data-bind="boothName">PHOTOBOOTH</b></div>
+    <span class="pill" id="camPill"><span class="dot" id="camDot"></span><span id="camText">Kamera belum tersambung</span></span>
+  </div>
+  <div class="hero">
+    <div class="hero-text">
+      <span class="pill disp" style="align-self: flex-start; background: var(--pink-soft); transform: rotate(-3deg); letter-spacing: .1em; font-size: 14px">SELF PHOTO BOOTH</span>
+      <h1 class="disp">Pose bebas,<br>cetak <span class="mark">langsung!</span></h1>
+      <p class="muted" style="margin: 0; font-size: 20px; line-height: 1.5; max-width: 560px">Pilih paket, foto sepuasnya sampai waktu habis, lalu bawa pulang hasil cetaknya.</p>
+      <div><button class="btn pink" id="startBtn" style="min-height: 78px; font-size: 24px">Yuk, mulai foto →</button></div>
+    </div>
+    <div class="hero-art" aria-hidden="true">
+      <div class="blob" style="width: 86%; aspect-ratio: 1; right: 0; top: 6%"></div>
+      <div class="strip" style="left: 10%; top: 8%; transform: rotate(-8deg)"><i style="background: #FF8CC6"></i><i style="background: #7CC7FF"></i><i style="background: #FFD23F"></i></div>
+      <div class="strip" style="left: 50%; top: 2%; transform: rotate(6deg)"><i style="background: #B9F0D2"></i><i style="background: #FF8CC6"></i><i style="background: #CDBBFF"></i></div>
+    </div>
+  </div>
+  <div class="marquee disp" aria-hidden="true"><span>SENYUM ✦</span><span>KLIK ✦</span><span>CETAK ✦</span><span>SENYUM ✦</span><span>KLIK ✦</span><span>CETAK ✦</span><span>SENYUM ✦</span><span>KLIK ✦</span><span>CETAK ✦</span><span>SENYUM ✦</span></div>
+  <button class="gear" id="gearBtn" aria-label="Panel operator"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#16131F" stroke-width="2" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg></button>
+</section>
+
+<!-- 2. Paket -->
+<section class="screen" id="package">
+  <div class="topbar"><div class="logo"><b class="disp" data-bind="boothName">PHOTOBOOTH</b></div><div class="steps" data-step="1"></div></div>
+  <div class="row"><h1 class="title disp">Mau foto berapa lama?</h1><span class="pill" style="background: var(--sun); transform: rotate(-3deg)">Timer jalan pas kamera nyala, bukan pas bayar</span></div>
+  <div class="packages" id="packages"></div>
+  <div class="row"><button class="btn sm" data-go="welcome">← Kembali</button><span class="spacer"></span><span class="muted">Cetak tambahan bisa dibeli di akhir sesi.</span></div>
+</section>
+
+<!-- 3. Frame -->
+<section class="screen" id="frame">
+  <div class="topbar"><div class="logo"><b class="disp" data-bind="boothName">PHOTOBOOTH</b></div><div class="steps" data-step="2"></div></div>
+  <h1 class="title disp">Pilih frame favoritmu</h1>
+  <div class="frame-wrap">
+    <div class="frame-preview"><canvas id="framePreview" width="400" height="600"></canvas></div>
+    <div class="frame-list" id="frameList"></div>
+  </div>
+  <div class="row"><button class="btn sm" data-go="package">← Kembali</button><span class="spacer"></span><span class="pill" id="frameSummary"></span><button class="btn lime" id="toPayBtn">Lanjut bayar →</button></div>
+</section>
+
+<!-- 4. Bayar -->
+<section class="screen" id="pay">
+  <div class="topbar"><div class="logo"><b class="disp" data-bind="boothName">PHOTOBOOTH</b></div><div class="steps" data-step="3"></div></div>
+  <div class="pay">
+    <div style="display: flex; flex-direction: column; gap: 20px">
+      <h1 class="title disp">Scan &amp; bayar</h1>
+      <div class="card receipt">
+        <b class="disp" style="font-size: 22px">Ringkasan pesanan</b>
+        <div class="line"><span>Paket</span><span id="sumPackage"></span></div>
+        <div class="line"><span>Frame</span><span id="sumFrame"></span></div>
+        <div class="line"><span>Cetak</span><span id="sumPrints"></span></div>
+        <div style="border-top: 2.5px dashed var(--ink); margin: 6px 0"></div>
+        <div class="line" style="align-items: center"><span>Total</span><b class="disp" style="font-size: 36px" id="sumPrice"></b></div>
+      </div>
+      <button class="btn sm" data-go="frame" style="align-self: flex-start">← Kembali</button>
+    </div>
+    <div class="paybox">
+      <span class="pill disp" style="background: var(--ink); color: #fff; letter-spacing: .18em; font-size: 20px">QRIS</span>
+      <b class="disp" style="font-size: 34px">Mode uji</b>
+      <p style="margin: 0; font-size: 19px; font-weight: 600; max-width: 460px; line-height: 1.5">Pembayaran QRIS menyusul di Tahap 2. Untuk sekarang, tekan tombol di bawah untuk langsung mulai sesi foto.</p>
+      <button class="btn lime" id="skipPayBtn">Mulai sesi foto →</button>
+    </div>
+  </div>
+</section>
+
+<!-- 5. Sesi foto -->
+<section class="screen" id="session">
+  <div class="live mirror" id="live">
+    <canvas id="lvCanvas" width="1024" height="680"></canvas>
+    <div class="timer disp" id="timer"><b id="timerText">07:00</b><span style="font: 800 15px 'Plus Jakarta Sans'">sisa waktu</span></div>
+    <span class="pill shotcount disp" style="font-size: 20px"><span id="shotCount">0</span>&nbsp;foto</span>
+    <div class="count disp" id="countEl">3</div>
+    <div class="flash" id="flashEl"></div>
+    <div class="shutter-wrap">
+      <button class="shutter" id="shutterBtn" aria-label="Jepret"></button>
+      <span class="pill" style="color: var(--ink)" id="shutterHint">Ketuk buat jepret, atau pakai tombol kamera</span>
+    </div>
+    <div class="camwarn" id="camWarn"><span>Kamera belum tersambung.<br>Panggil operator ya.</span><button class="btn lime" id="warnConnect">Sambungkan kamera</button></div>
+  </div>
+  <div class="rail">
+    <b class="disp" style="font-size: 24px; color: var(--bg)">Hasil terakhir</b>
+    <div id="rail" style="display: flex; flex-direction: column; gap: 16px"></div>
+    <button class="btn sm" id="endSessionBtn" style="margin-top: auto; color: var(--ink)">Selesai lebih awal</button>
+  </div>
+</section>
+
+<!-- 6. Pilih foto & filter -->
+<section class="screen" id="edit">
+  <div class="topbar"><div class="logo"><b class="disp" data-bind="boothName">PHOTOBOOTH</b></div><div class="steps" data-step="5"></div></div>
+  <div class="row"><h1 class="title disp">Pilih foto &amp; filter</h1><span class="spacer"></span><span class="pill" style="background: var(--sun); font-size: 16px">Waktu edit&nbsp;<b class="disp" style="font-size: 22px" id="editTimer">03:00</b></span></div>
+  <div class="edit">
+    <div class="frame-preview"><canvas id="editPreview" width="400" height="600"></canvas></div>
+    <div class="edit-right">
+      <div class="sec-title"><b class="disp">Filter</b><span class="muted">dari preset Lightroom</span></div>
+      <div class="filters" id="filters"></div>
+      <div class="sec-title"><b class="disp" id="pickTitle">Pilih foto</b><span class="pill" style="background: var(--pink-soft)" id="pickCount">0 dipilih</span><span class="muted">Ketuk foto untuk memasang/melepas</span></div>
+      <div class="shots" id="shots"></div>
+      <div class="row"><span class="spacer"></span><button class="btn lime" id="toDoneBtn">Cetak sekarang →</button></div>
+    </div>
+  </div>
+</section>
+
+<!-- 7. Selesai -->
+<section class="screen" id="done">
+  <div class="topbar"><div class="logo"><b class="disp" data-bind="boothName">PHOTOBOOTH</b></div><div class="steps" data-step="6"></div></div>
+  <div class="done">
+    <div class="frame-preview"><canvas id="finalPreview" width="400" height="600"></canvas></div>
+    <div class="done-right">
+      <h1 class="title disp">Yeay, fotomu udah jadi!</h1>
+      <p class="muted" style="margin: 0; font-size: 19px">QR untuk unduh di HP menyusul di Tahap 2. Untuk sekarang, cetak atau unduh langsung di tablet ini.</p>
+      <div class="actions">
+        <button class="btn lime" id="printBtn"><span>Cetak (<span id="printCount">1</span> lembar)</span></button>
+        <button class="btn" id="dlFramedBtn">Unduh foto berframe</button>
+        <button class="btn" id="dlZipBtn">Unduh semua foto (ZIP)</button>
+        <div class="progress" id="zipProgress"><i></i></div>
+      </div>
+      <div class="row" style="margin-top: 10px"><button class="btn pink" id="finishBtn">Selesai</button></div>
+    </div>
+  </div>
+</section>
+
+<!-- Panel operator -->
+<section class="screen" id="operator">
+  <div class="topbar"><h1 class="title disp" style="font-size: 40px">Panel operator</h1><button class="btn sm lime" id="opClose">Tutup</button></div>
+  <div class="op-grid">
+    <div class="card op-card">
+      <h2 class="disp">Kamera</h2>
+      <span class="pill" style="align-self: flex-start"><span class="dot" id="opCamDot"></span><span id="opCamText">-</span></span>
+      <div class="row">
+        <button class="btn sm lime" id="opConnect">Sambungkan kamera USB</button>
+        <button class="btn sm" id="opDemo">Pakai kamera demo</button>
+        <button class="btn sm" id="opDisconnect">Putuskan</button>
+      </div>
+      <div class="two">
+        <label class="field">Hitung mundur (detik)<input type="number" min="0" max="10" data-set="countdown"></label>
+        <label class="field">Waktu fokus (ms)<input type="number" min="0" max="2000" step="100" data-set="afMs"></label>
+        <label class="field">Waktu edit (detik)<input type="number" min="30" max="900" step="10" data-set="editSeconds"></label>
+      </div>
+      <label class="chk"><input type="checkbox" data-set="mirror"> Live view dicerminkan</label>
+      <label class="chk"><input type="checkbox" data-set="fullscreen"> Layar penuh saat mulai</label>
+      <div class="log" id="opLog"></div>
+    </div>
+    <div class="card op-card">
+      <h2 class="disp">Booth &amp; paket</h2>
+      <label class="field">Nama booth (tampil di frame)<input data-set="boothName"></label>
+      <label class="field">Nama acara (opsional)<input data-set="eventName" placeholder="mis. Wedding Bahren &amp; Yenti"></label>
+      <div class="two"><label class="field">Paket A (menit)<input type="number" data-pkg="0.minutes"></label><label class="field">Harga<input data-pkg="0.price"></label><label class="field">Cetak<input type="number" data-pkg="0.prints"></label></div>
+      <div class="two"><label class="field">Paket B (menit)<input type="number" data-pkg="1.minutes"></label><label class="field">Harga<input data-pkg="1.price"></label><label class="field">Cetak<input type="number" data-pkg="1.prints"></label></div>
+    </div>
+    <div class="card op-card">
+      <h2 class="disp">Frame dari Canva</h2>
+      <p class="muted" style="margin: 0">PNG berlatar transparan, misalnya 1200×1800 px. Area foto dibiarkan transparan dan slotnya terdeteksi otomatis.</p>
+      <label class="btn sm" style="align-self: flex-start">+ Unggah PNG<input type="file" accept="image/png" id="frameUpload" hidden multiple></label>
+      <div id="frameAssets"></div>
+    </div>
+    <div class="card op-card">
+      <h2 class="disp">Filter dari Lightroom</h2>
+      <p class="muted" style="margin: 0">1. Unduh gambar HALD. 2. Buka di Lightroom, pasang presetmu. 3. Ekspor PNG ukuran asli, lalu unggah di sini.</p>
+      <div class="row"><button class="btn sm" id="haldDl">Unduh HALD</button><label class="btn sm">+ Unggah HALD<input type="file" accept="image/png,image/jpeg" id="filterUpload" hidden multiple></label></div>
+      <div id="filterAssets"></div>
+    </div>
+  </div>
+</section>
+
+<div id="printArea"></div>
+<div class="toast" id="toast"></div>
+<script type="module" src="./app.js"></script>
+</body>
+</html>

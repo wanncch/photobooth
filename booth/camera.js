@@ -1,0 +1,334 @@
+// camera.js — kamera untuk booth: Sony lewat USB (teruji di ZV-E10) atau kamera demo.
+// Event: 'status' (detail: {state, text}), 'photo' (detail: {blob, name, source}).
+
+import { PtpDevice, TimeoutError, sleep } from '../lib/ptp.js';
+import { SonyCamera, SONY, isPending } from '../lib/sony.js';
+
+const RC_ACCESS_DENIED = 0x200f;
+
+export class BoothCamera extends EventTarget {
+  constructor({ log = console.log } = {}) {
+    super();
+    this.log = log;
+    this.mode = 'none'; // 'usb' | 'demo' | 'none'
+    this.state = 'off'; // 'off' | 'connecting' | 'ok' | 'error'
+    this.usb = null;
+    this.ptp = null;
+    this.cam = null;
+    this.busy = false; // sedang jepret/unduh
+    this.lv = null; // { canvas, running, paused, inFrame }
+    this.watchTimer = null;
+    this.recovering = false;
+    if ('usb' in navigator) {
+      navigator.usb.addEventListener('disconnect', (e) => {
+        if (e.device === this.usb) {
+          this.log('Kamera terputus (kabel dicabut / kamera mati)');
+          this._teardown('Kamera terputus');
+        }
+      });
+    }
+  }
+
+  get ready() {
+    return this.state === 'ok';
+  }
+
+  _set(state, text) {
+    this.state = state;
+    this.statusText = text;
+    this.dispatchEvent(new CustomEvent('status', { detail: { state, text } }));
+  }
+
+  // ---------- sambung ----------
+  async knownDevice() {
+    if (!('usb' in navigator)) return null;
+    const list = await navigator.usb.getDevices();
+    return list.find((d) => d.vendorId === SONY.VENDOR_ID) || null;
+  }
+
+  async pickAndConnect() {
+    if (!('usb' in navigator)) throw new Error('Browser ini tidak mendukung WebUSB. Pakai Google Chrome.');
+    const d = await navigator.usb.requestDevice({ filters: [{ vendorId: SONY.VENDOR_ID }, { classCode: 6 }] });
+    return this.connectUsb(d);
+  }
+
+  async connectUsb(device) {
+    if (this.state === 'connecting') return;
+    await this.disconnect();
+    this.mode = 'usb';
+    this.usb = device;
+    this._set('connecting', 'Menyambung kamera…');
+    for (let attempt = 1; attempt <= 3; attempt++) {
+      try {
+        await this._open();
+        this._afterConnected();
+        return;
+      } catch (e) {
+        this.log(`Sambung percobaan ${attempt} gagal: ${e.message}`);
+        if (this.ptp && !this.ptp.closed) await this.ptp.classReset();
+        if (attempt === 2 && device.reset) {
+          try {
+            await device.reset();
+          } catch {
+            if (this.ptp) await this.ptp.close().catch(() => {});
+            this.ptp = null;
+          }
+        }
+        await sleep(800 * attempt);
+      }
+    }
+    await this._closeUsb();
+    this._set('error', 'Kamera gagal tersambung');
+    throw new Error('Kamera gagal tersambung. Cabut kabel, matikan lalu nyalakan kamera, coba lagi.');
+  }
+
+  async _open() {
+    if (!this.ptp || this.ptp.usb !== this.usb || this.ptp.closed) {
+      this.ptp = new PtpDevice(this.usb, { log: this.log });
+    }
+    this.cam = new SonyCamera(this.ptp, this.log);
+    await this.cam.connect();
+    const dest = await this.cam.ensureSaveToHost().catch(() => null);
+    if (dest != null && !(dest & 0x01)) this.log('PERINGATAN: tujuan simpan masih Kamera saja');
+  }
+
+  _afterConnected() {
+    const model = (this.cam.info && this.cam.info.model) || this.usb.productName || 'Kamera';
+    this._set('ok', model);
+    this._startWatcher();
+    if (this.lv && this.lv.running) this._lvLoop();
+  }
+
+  useDemo() {
+    this.disconnect();
+    this.mode = 'demo';
+    this._set('ok', 'Kamera demo');
+  }
+
+  async disconnect() {
+    this._stopWatcher();
+    if (this.mode === 'usb') await this._closeUsb();
+    this.mode = 'none';
+    this._set('off', 'Kamera belum tersambung');
+  }
+
+  async _closeUsb() {
+    this._stopWatcher();
+    if (this.ptp) await this.ptp.close().catch(() => {});
+    this.ptp = null;
+    this.cam = null;
+  }
+
+  async _teardown(text) {
+    await this._closeUsb();
+    this._set('error', text);
+  }
+
+  async recover(why) {
+    if (this.mode !== 'usb' || this.recovering || !this.usb) return;
+    this.recovering = true;
+    this._stopWatcher();
+    this._set('connecting', 'Menyambung ulang kamera…');
+    this.log(`Pemulihan kamera (${why})`);
+    try {
+      for (let attempt = 1; attempt <= 3; attempt++) {
+        try {
+          if (this.ptp && !this.ptp.closed) await this.ptp.classReset();
+          await sleep(700 * attempt);
+          await this._open();
+          this.recovering = false;
+          this._afterConnected();
+          return true;
+        } catch (e) {
+          this.log(`Pulih percobaan ${attempt} gagal: ${e.message}`);
+          if (attempt === 2 && this.usb.reset) await this.usb.reset().catch(() => {});
+        }
+      }
+      await this._closeUsb();
+      this._set('error', 'Kamera tidak merespons');
+      return false;
+    } finally {
+      this.recovering = false;
+    }
+  }
+
+  // ---------- live view ----------
+  startLiveView(canvas) {
+    this.lv = { canvas, ctx: canvas.getContext('2d'), running: true, paused: false, inFrame: false, frames: 0 };
+    if (this.mode === 'demo') this._demoLoop();
+    else if (this.ready) this._lvLoop();
+  }
+
+  stopLiveView() {
+    if (this.lv) this.lv.running = false;
+    this.lv = null;
+  }
+
+  async _pauseLv() {
+    if (!this.lv) return;
+    this.lv.paused = true;
+    const end = performance.now() + 8000;
+    while (this.lv && this.lv.inFrame && performance.now() < end) await sleep(15);
+  }
+
+  _resumeLv() {
+    if (this.lv) this.lv.paused = false;
+  }
+
+  async _lvLoop() {
+    const lv = this.lv;
+    if (!lv || lv.looping) return;
+    lv.looping = true;
+    try {
+      while (lv.running && this.lv === lv && this.mode === 'usb' && this.ready) {
+        if (lv.paused) {
+          await sleep(30);
+          continue;
+        }
+        lv.inFrame = true;
+        try {
+          const f = await this.cam.liveViewFrame();
+          if (f.jpeg) {
+            const bmp = await createImageBitmap(new Blob([f.jpeg], { type: 'image/jpeg' }));
+            drawCover(lv.ctx, lv.canvas, bmp);
+            bmp.close && bmp.close();
+            lv.frames++;
+          } else {
+            lv.inFrame = false;
+            await sleep(f.code === RC_ACCESS_DENIED ? 30 : 150);
+          }
+        } catch (e) {
+          lv.inFrame = false;
+          this.log('Live view error: ' + e.message);
+          if (e instanceof TimeoutError) {
+            lv.looping = false;
+            this.recover('live view macet');
+            return;
+          }
+          await sleep(400);
+        }
+        lv.inFrame = false;
+      }
+    } finally {
+      lv.looping = false;
+    }
+  }
+
+  async _demoLoop() {
+    const lv = this.lv;
+    const t0 = performance.now();
+    while (lv.running && this.lv === lv && this.mode === 'demo') {
+      if (!lv.paused) drawDemo(lv.ctx, lv.canvas, (performance.now() - t0) / 1000);
+      await new Promise((r) => requestAnimationFrame(r));
+    }
+  }
+
+  // ---------- jepret ----------
+  async shoot({ afMs = 500 } = {}) {
+    if (!this.ready) throw new Error('Kamera belum siap');
+    if (this.busy) throw new Error('Kamera sedang sibuk');
+    this.busy = true;
+    try {
+      if (this.mode === 'demo') {
+        await sleep(600);
+        const blob = await demoPhoto(++this._demoN || (this._demoN = 1));
+        return { blob, name: `DEMO${String(this._demoN).padStart(4, '0')}.JPG` };
+      }
+      await this._pauseLv();
+      await this.cam.shoot({ afMs });
+      const ok = await this.cam.waitForImage({ timeout: 15000 });
+      if (!ok) throw new Error('Foto tidak datang dari kamera');
+      const res = await this.cam.downloadPending();
+      this.log(`Foto ${res.info.filename} · ${(res.bytes.length / 1048576).toFixed(1)} MB · ${Math.round(res.ms)} ms`);
+      return { blob: new Blob([res.bytes], { type: 'image/jpeg' }), name: res.info.filename };
+    } catch (e) {
+      if (e instanceof TimeoutError) this.recover('jepret macet');
+      throw e;
+    } finally {
+      this._resumeLv();
+      this.busy = false;
+    }
+  }
+
+  // Foto dari tombol fisik kamera diambil otomatis.
+  _startWatcher() {
+    this._stopWatcher();
+    this.watchTimer = setInterval(() => this._checkPending(), 2000);
+  }
+  _stopWatcher() {
+    clearInterval(this.watchTimer);
+    this.watchTimer = null;
+  }
+  async _checkPending() {
+    if (this.busy || this.checking || !this.ready || this.mode !== 'usb') return;
+    this.checking = true;
+    try {
+      const v = await this.cam.pendingCount();
+      if (isPending(v) && !this.busy) {
+        this.busy = true;
+        try {
+          await this._pauseLv();
+          const res = await this.cam.downloadPending();
+          this.dispatchEvent(new CustomEvent('photo', { detail: { blob: new Blob([res.bytes], { type: 'image/jpeg' }), name: res.info.filename, source: 'tombol fisik' } }));
+        } finally {
+          this._resumeLv();
+          this.busy = false;
+        }
+      }
+    } catch (e) {
+      this.log('Cek foto gagal: ' + e.message);
+      if (e instanceof TimeoutError) this.recover('cek foto macet');
+    } finally {
+      this.checking = false;
+    }
+  }
+}
+
+// ---------- gambar ----------
+function drawCover(ctx, canvas, src) {
+  const cw = canvas.width, ch = canvas.height;
+  const s = Math.max(cw / src.width, ch / src.height);
+  const w = src.width * s, h = src.height * s;
+  ctx.drawImage(src, (cw - w) / 2, (ch - h) / 2, w, h);
+}
+
+function drawDemo(ctx, canvas, t) {
+  const w = canvas.width, h = canvas.height;
+  ctx.fillStyle = '#2C2740';
+  ctx.fillRect(0, 0, w, h);
+  const blobs = [['#FF8CC6', 0.3, 0.45, 0.22], ['#7CC7FF', 0.62, 0.4, 0.26], ['#C8F560', 0.5, 0.75, 0.18]];
+  blobs.forEach(([c, x, y, r], i) => {
+    ctx.beginPath();
+    ctx.arc(w * (x + 0.05 * Math.sin(t * 0.9 + i * 2)), h * (y + 0.05 * Math.cos(t * 0.7 + i)), Math.min(w, h) * r, 0, Math.PI * 2);
+    ctx.fillStyle = c;
+    ctx.globalAlpha = 0.55;
+    ctx.fill();
+    ctx.globalAlpha = 1;
+  });
+  ctx.fillStyle = 'rgba(255,255,255,.9)';
+  ctx.font = `800 ${Math.round(h * 0.07)}px "Bricolage Grotesque", sans-serif`;
+  ctx.textAlign = 'center';
+  ctx.fillText('KAMERA DEMO', w / 2, h * 0.16);
+}
+
+async function demoPhoto(n) {
+  const c = document.createElement('canvas');
+  c.width = 3000;
+  c.height = 2000;
+  const ctx = c.getContext('2d');
+  const hues = ['#FF8CC6', '#7CC7FF', '#C8F560', '#FFD23F', '#CDBBFF'];
+  ctx.fillStyle = hues[n % hues.length];
+  ctx.fillRect(0, 0, 3000, 2000);
+  ctx.fillStyle = 'rgba(22,19,31,.18)';
+  ctx.beginPath();
+  ctx.arc(1200, 900, 260, 0, Math.PI * 2);
+  ctx.arc(1800, 860, 280, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.fillRect(850, 1250, 700, 750);
+  ctx.fillRect(1450, 1200, 720, 800);
+  ctx.fillStyle = '#16131F';
+  ctx.font = '800 220px sans-serif';
+  ctx.textAlign = 'center';
+  ctx.fillText(`#${n}`, 1500, 420);
+  return new Promise((r) => c.toBlob(r, 'image/jpeg', 0.9));
+}

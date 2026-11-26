@@ -6,10 +6,24 @@ Aplikasi photobooth self-service berbasis web yang mengontrol kamera mirrorless 
 
 | Folder | Isi |
 | --- | --- |
-| `tes-kamera/` | Halaman uji koneksi kamera: sambung, live view, jepret 3-2-1, foto dari tombol fisik, unduh, log |
-| `tes-kamera/ptp.js` | Komunikasi PTP lewat WebUSB: antrean perintah, batas waktu, buang paket nyasar, reset |
-| `tes-kamera/sony.js` | Perintah khusus Sony: handshake PC Remote, tombol rana, cek foto menunggu (0xD215), live view |
-| `tests/mock-test.mjs` | Uji otomatis dengan kamera tiruan (tanpa hardware) |
+| `booth/` | Aplikasi booth (Tahap 1): sambut, paket, frame, bayar (mode uji), sesi foto berwaktu, pilih foto & filter, cetak & unduh, panel operator |
+| `tes-kamera/` | Halaman uji koneksi kamera dengan log lengkap |
+| `lib/ptp.js` | Komunikasi PTP lewat WebUSB: antrean perintah, batas waktu, buang paket nyasar, reset |
+| `lib/sony.js` | Perintah Sony PC Remote: handshake, tombol rana, foto menunggu (0xD215), tujuan simpan (0xD222), live view |
+| `lib/filters.js` | Filter LUT 3D: 5 filter bawaan + HALD dari preset Lightroom |
+| `lib/frames.js` | Frame bawaan dan deteksi slot otomatis dari PNG transparan (Canva) |
+| `lib/compose.js` | Gabung foto + filter + frame (4R 1200×1800) |
+| `lib/zip.js` | Membuat ZIP di browser |
+| `tests/` | Uji otomatis: kamera tiruan, filter, frame, ZIP |
+
+## Booth
+
+Buka `booth/` di Chrome tablet. Panel operator ada di tombol gerigi kecil di layar sambut:
+sambungkan kamera USB atau pakai kamera demo, atur paket (menit, harga, jumlah cetak), unggah frame PNG dari Canva,
+dan unggah filter HALD dari Lightroom (unduh HALD identitas → pasang preset di Lightroom → ekspor PNG ukuran asli → unggah).
+Pengaturan dan aset tersimpan di browser tablet.
+
+Belum ada di Tahap 1: pembayaran QRIS, upload ke cloud, QR download, hapus otomatis 7 hari.
 
 ## Cara pakai Tes Kamera
 
@@ -29,6 +43,7 @@ Halaman ini tidak memakai tombol "Capture" ala gPhoto2 yang menunggu tanpa batas
 
 ```bash
 node tests/mock-test.mjs
+node tests/lib-test.mjs
 ```
 
 ## Mengaktifkan GitHub Pages

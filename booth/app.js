@@ -1,0 +1,644 @@
+// app.js — alur booth: sambut → paket → frame → bayar (mode uji) → sesi foto → pilih foto & filter → cetak/unduh.
+
+import { BoothCamera } from './camera.js';
+import { loadSettings, saveSettings, putAsset, deleteAsset, listAssets } from './store.js';
+import { BUILTIN_FRAMES } from '../lib/frames.js';
+import { BUILTIN_FILTERS, builtinLut, lutFromHald, identityHald, applyLut } from '../lib/filters.js';
+import { prepareFrame, composite, gradeToBlob, canvasToBlob, makeCanvas } from '../lib/compose.js';
+import { makeZip } from '../lib/zip.js';
+
+const $ = (s) => document.querySelector(s);
+const $$ = (s) => [...document.querySelectorAll(s)];
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const S = loadSettings();
+
+// ---------- log & toast ----------
+const logLines = [];
+function log(m) {
+  const t = new Date().toTimeString().slice(0, 8);
+  logLines.push(`[${t}] ${m}`);
+  if (logLines.length > 400) logLines.shift();
+  const el = $('#opLog');
+  if (el) {
+    el.textContent = logLines.join('\n');
+    el.scrollTop = el.scrollHeight;
+  }
+  console.log(m);
+}
+let toastT;
+function toast(msg, ms = 4000) {
+  const el = $('#toast');
+  el.textContent = msg;
+  el.style.display = 'block';
+  clearTimeout(toastT);
+  toastT = setTimeout(() => (el.style.display = 'none'), ms);
+}
+
+// ---------- state ----------
+const state = {
+  screen: 'welcome',
+  pkg: null,
+  frameId: 'grid4',
+  frame: null,
+  shots: [], // { blob, name, thumbBmp, thumbUrl, mid }
+  selected: [],
+  filterId: 'asli',
+  remaining: 0,
+  shooting: false,
+  ending: false,
+  finalBlob: null,
+  finalUrl: null,
+};
+const frameCache = new Map();
+const lutCache = new Map();
+
+// ---------- kamera ----------
+const camera = new BoothCamera({ log });
+camera.addEventListener('status', (e) => renderCamStatus(e.detail));
+camera.addEventListener('photo', (e) => {
+  if (state.screen === 'session' && !state.ending) addShot(e.detail.blob, e.detail.name);
+});
+function renderCamStatus({ state: st, text }) {
+  for (const [dot, txt] of [['#camDot', '#camText'], ['#opCamDot', '#opCamText']]) {
+    $(dot).className = 'dot ' + st;
+    $(txt).textContent = st === 'ok' ? `Kamera siap · ${text}` : text;
+  }
+  $('#camWarn').style.display = state.screen === 'session' && st !== 'ok' ? 'flex' : 'none';
+  $('#shutterBtn').disabled = st !== 'ok' || state.shooting;
+}
+async function autoConnect() {
+  if (S.demoCamera) return camera.useDemo();
+  try {
+    const d = await camera.knownDevice();
+    if (d) await camera.connectUsb(d);
+  } catch (e) {
+    log('Sambung otomatis gagal: ' + e.message);
+  }
+}
+
+// ---------- navigasi ----------
+const STEP_NAMES = ['Paket', 'Frame', 'Bayar', 'Foto', 'Edit', 'Selesai'];
+function renderSteps() {
+  for (const el of $$('.steps')) {
+    const now = Number(el.dataset.step);
+    el.innerHTML = STEP_NAMES.map((n, i) => {
+      const k = i + 1;
+      const cls = k < now ? 'done' : k === now ? 'now' : '';
+      return `<span class="pill ${cls}">${k < now ? '✓' : k} ${n}</span>`;
+    }).join('');
+  }
+}
+function bindTexts() {
+  for (const el of $$('[data-bind="boothName"]')) el.textContent = S.boothName || 'PHOTOBOOTH';
+}
+const enter = {};
+const leave = {};
+async function go(id) {
+  if (leave[state.screen]) await leave[state.screen]();
+  for (const s of $$('.screen')) s.classList.toggle('active', s.id === id);
+  state.screen = id;
+  if (enter[id]) await enter[id]();
+}
+for (const b of $$('[data-go]')) b.addEventListener('click', () => go(b.dataset.go));
+
+// ---------- 1. sambut ----------
+$('#startBtn').addEventListener('click', () => {
+  if (S.fullscreen && !document.fullscreenElement && document.documentElement.requestFullscreen) {
+    document.documentElement.requestFullscreen().catch(() => {});
+  }
+  resetSession();
+  go('package');
+});
+$('#gearBtn').addEventListener('click', () => go('operator'));
+$('#camPill').addEventListener('click', () => go('operator'));
+
+// ---------- 2. paket ----------
+enter.package = () => {
+  const box = $('#packages');
+  box.innerHTML = '';
+  S.packages.forEach((p, i) => {
+    const b = document.createElement('button');
+    b.className = 'card package' + (i === 1 ? ' hot' : '');
+    b.innerHTML = `
+      ${p.badge ? `<span class="badge disp"></span>` : ''}
+      <div class="row" style="gap: 20px"><span class="num disp">${Number(p.minutes)}</span>
+        <div style="display: flex; flex-direction: column; gap: 10px"><b class="disp" style="font-size: 34px">menit</b><span class="pill" style="font-size: 20px; font-weight: 800" data-price></span></div></div>
+      <ul><li>Foto sepuasnya ${Number(p.minutes)} menit</li><li>${Number(p.prints)} lembar cetak 4R</li><li>Semua foto bisa diunduh</li></ul>
+      <span class="btn ${i === 1 ? 'lime' : ''} cta">Pilih ${Number(p.minutes)} menit</span>`;
+    b.querySelector('[data-price]').textContent = p.price;
+    if (p.badge) b.querySelector('.badge').textContent = p.badge;
+    b.addEventListener('click', () => {
+      state.pkg = p;
+      go('frame');
+    });
+    box.appendChild(b);
+  });
+};
+
+// ---------- 3. frame ----------
+function frameTexts() {
+  const d = new Date().toLocaleDateString('id-ID', { day: 'numeric', month: 'long', year: 'numeric' });
+  return { title: S.eventName || S.boothName || 'PHOTOBOOTH', subtitle: S.eventName ? `${d} · ${S.boothName}` : d };
+}
+async function getFrame(def) {
+  const key = def.id + '|' + JSON.stringify(frameTexts());
+  if (!frameCache.has(key)) frameCache.set(key, await prepareFrame(def, frameTexts()));
+  return frameCache.get(key);
+}
+async function allFrameDefs() {
+  const uploads = await listAssets('frame').catch(() => []);
+  return [...BUILTIN_FRAMES.map((f) => ({ id: f.id, name: f.name, kind: 'builtin' })), ...uploads.map((a) => ({ id: a.id, name: a.name, kind: 'upload', blob: a.blob }))];
+}
+function drawInto(canvas, src, maxW, maxH) {
+  const s = Math.min(maxW / src.width, maxH / src.height);
+  canvas.width = Math.round(src.width * s);
+  canvas.height = Math.round(src.height * s);
+  canvas.getContext('2d').drawImage(src, 0, 0, canvas.width, canvas.height);
+}
+enter.frame = async () => {
+  const defs = await allFrameDefs();
+  if (!defs.find((d) => d.id === state.frameId)) state.frameId = defs[0].id;
+  const list = $('#frameList');
+  list.innerHTML = '';
+  for (const def of defs) {
+    const fr = await getFrame(def);
+    const b = document.createElement('button');
+    b.className = 'frame-item' + (def.id === state.frameId ? ' sel' : '');
+    const c = document.createElement('canvas');
+    drawInto(c, composite(fr, [], null, { scale: 0.15 }), 180, 270);
+    b.append(c, Object.assign(document.createElement('span'), { textContent: `${def.name} · ${fr.photoCount} foto` }));
+    b.addEventListener('click', async () => {
+      state.frameId = def.id;
+      $$('.frame-item').forEach((x) => x.classList.toggle('sel', x === b));
+      await showFramePreview();
+    });
+    list.appendChild(b);
+  }
+  await showFramePreview();
+};
+async function showFramePreview() {
+  const def = (await allFrameDefs()).find((d) => d.id === state.frameId);
+  state.frame = await getFrame(def);
+  drawInto($('#framePreview'), composite(state.frame, [], null, { scale: 0.4 }), 480, 720);
+  $('#frameSummary').textContent = `${state.pkg.minutes} menit · ${state.frame.name}`;
+}
+$('#toPayBtn').addEventListener('click', () => go('pay'));
+
+// ---------- 4. bayar (mode uji) ----------
+enter.pay = () => {
+  $('#sumPackage').textContent = `${state.pkg.minutes} menit`;
+  $('#sumFrame').textContent = state.frame.name;
+  $('#sumPrints').textContent = `${state.pkg.prints} lembar 4R`;
+  $('#sumPrice').textContent = state.pkg.price;
+};
+$('#skipPayBtn').addEventListener('click', () => go('session'));
+
+// ---------- 5. sesi foto ----------
+let timerInt = null;
+let wakeLock = null;
+enter.session = async () => {
+  state.remaining = state.pkg.minutes * 60;
+  state.ending = false;
+  $('#live').classList.toggle('mirror', !!S.mirror);
+  renderShotsRail();
+  renderCamStatus({ state: camera.state, text: camera.statusText || '' });
+  camera.startLiveView($('#lvCanvas'));
+  try {
+    wakeLock = await navigator.wakeLock?.request('screen');
+  } catch {
+    /* abaikan */
+  }
+  let last = performance.now();
+  updateTimer();
+  timerInt = setInterval(() => {
+    const now = performance.now();
+    if (camera.ready && !state.ending) state.remaining -= (now - last) / 1000;
+    last = now;
+    updateTimer();
+    if (state.remaining <= 0 && !state.ending) endSession();
+  }, 250);
+};
+leave.session = () => {
+  clearInterval(timerInt);
+  camera.stopLiveView();
+  wakeLock?.release?.().catch(() => {});
+};
+let warnedMinute = false;
+function updateTimer() {
+  const r = Math.max(0, Math.ceil(state.remaining));
+  $('#timerText').textContent = `${String(Math.floor(r / 60)).padStart(2, '0')}:${String(r % 60).padStart(2, '0')}`;
+  $('#timer').classList.toggle('low', r <= 60);
+  if (r === 60 && !warnedMinute) {
+    warnedMinute = true;
+    toast('1 menit lagi!');
+  }
+}
+$('#shutterBtn').addEventListener('click', shootFlow);
+$('#endSessionBtn').addEventListener('click', () => endSession());
+$('#warnConnect').addEventListener('click', async () => {
+  try {
+    await camera.pickAndConnect();
+  } catch (e) {
+    if (e.name !== 'NotFoundError') toast(e.message);
+  }
+});
+
+async function shootFlow() {
+  if (state.shooting || !camera.ready || state.ending) return;
+  state.shooting = true;
+  $('#shutterBtn').disabled = true;
+  try {
+    const n = Number(S.countdown) || 0;
+    const el = $('#countEl');
+    for (let i = n; i > 0; i--) {
+      el.textContent = i;
+      el.style.display = 'flex';
+      await sleep(1000);
+    }
+    el.style.display = 'none';
+    flash();
+    const shot = await camera.shoot({ afMs: Number(S.afMs) || 0 });
+    await addShot(shot.blob, shot.name);
+  } catch (e) {
+    log('Jepret gagal: ' + e.message);
+    toast('Jepret gagal, coba lagi ya');
+  } finally {
+    $('#countEl').style.display = 'none';
+    state.shooting = false;
+    $('#shutterBtn').disabled = !camera.ready;
+  }
+}
+function flash() {
+  const f = $('#flashEl');
+  f.style.transition = 'none';
+  f.style.opacity = '0.95';
+  requestAnimationFrame(() => {
+    f.style.transition = 'opacity .4s';
+    f.style.opacity = '0';
+  });
+}
+async function addShot(blob, name) {
+  try {
+    const thumbBmp = await createImageBitmap(blob, { resizeWidth: 480, resizeQuality: 'medium' });
+    const c = makeCanvas(thumbBmp.width, thumbBmp.height);
+    c.getContext('2d').drawImage(thumbBmp, 0, 0);
+    const thumbUrl = URL.createObjectURL(await canvasToBlob(c, 0.8));
+    state.shots.push({ blob, name, thumbBmp, thumbUrl, mid: null });
+    renderShotsRail();
+  } catch (e) {
+    log('Foto tidak bisa dibaca: ' + e.message);
+  }
+}
+function renderShotsRail() {
+  $('#shotCount').textContent = state.shots.length;
+  $('#rail').innerHTML = state.shots
+    .slice(-3)
+    .reverse()
+    .map((s) => `<div class="pol"><img src="${s.thumbUrl}" alt=""></div>`)
+    .join('');
+}
+async function endSession() {
+  if (state.ending) return;
+  state.ending = true;
+  $('#shutterBtn').disabled = true;
+  const end = performance.now() + 15000;
+  while ((state.shooting || camera.busy) && performance.now() < end) await sleep(100);
+  go('edit');
+}
+
+// ---------- 6. pilih foto & filter ----------
+let editInt = null;
+async function lutFor(id) {
+  if (id === 'asli') return null;
+  if (lutCache.has(id)) return lutCache.get(id);
+  let lut = builtinLut(id);
+  if (!lut) {
+    const a = (await listAssets('filter')).find((x) => x.id === id);
+    if (a) lut = await haldBlobToLut(a.blob);
+  }
+  lutCache.set(id, lut);
+  return lut;
+}
+async function haldBlobToLut(blob) {
+  const bmp = await createImageBitmap(blob);
+  const c = makeCanvas(bmp.width, bmp.height);
+  const ctx = c.getContext('2d', { willReadFrequently: true });
+  ctx.drawImage(bmp, 0, 0);
+  return lutFromHald(ctx.getImageData(0, 0, c.width, c.height));
+}
+async function allFilters() {
+  const ups = await listAssets('filter').catch(() => []);
+  return [...BUILTIN_FILTERS.map((f) => ({ id: f.id, name: f.name })), ...ups.map((a) => ({ id: a.id, name: a.name }))];
+}
+enter.edit = async () => {
+  const need = state.frame.photoCount;
+  state.selected = state.shots.slice(0, need).map((_, i) => i);
+  $('#pickTitle').textContent = `Pilih ${need} foto`;
+  if (!state.shots.length) toast('Belum ada foto di sesi ini');
+  await renderFilters();
+  renderShotsGrid();
+  await renderEditPreview();
+  let left = Number(S.editSeconds) || 180;
+  const tick = () => {
+    $('#editTimer').textContent = `${String(Math.floor(left / 60)).padStart(2, '0')}:${String(left % 60).padStart(2, '0')}`;
+  };
+  tick();
+  editInt = setInterval(() => {
+    left--;
+    tick();
+    if (left <= 0) {
+      clearInterval(editInt);
+      toDone();
+    }
+  }, 1000);
+};
+leave.edit = () => clearInterval(editInt);
+
+async function renderFilters() {
+  const box = $('#filters');
+  box.innerHTML = '';
+  const base = state.shots[state.selected[0] ?? 0]?.thumbBmp;
+  for (const f of await allFilters()) {
+    const b = document.createElement('button');
+    b.className = 'filter' + (f.id === state.filterId ? ' sel' : '');
+    const c = makeCanvas(120, 120);
+    const ctx = c.getContext('2d', { willReadFrequently: true });
+    if (base) {
+      const s = Math.max(120 / base.width, 120 / base.height);
+      ctx.drawImage(base, (120 - base.width * s) / 2, (120 - base.height * s) / 2, base.width * s, base.height * s);
+      const lut = await lutFor(f.id);
+      if (lut) {
+        const img = ctx.getImageData(0, 0, 120, 120);
+        applyLut(img, lut);
+        ctx.putImageData(img, 0, 0);
+      }
+    } else {
+      ctx.fillStyle = '#CDBBFF';
+      ctx.fillRect(0, 0, 120, 120);
+    }
+    b.append(c, Object.assign(document.createElement('span'), { textContent: f.name }));
+    b.addEventListener('click', async () => {
+      state.filterId = f.id;
+      $$('.filter').forEach((x) => x.classList.toggle('sel', x === b));
+      await renderEditPreview();
+    });
+    box.appendChild(b);
+  }
+}
+function renderShotsGrid() {
+  const box = $('#shots');
+  box.innerHTML = '';
+  state.shots.forEach((s, i) => {
+    const b = document.createElement('button');
+    const pos = state.selected.indexOf(i);
+    b.className = 'shot' + (pos >= 0 ? ' sel' : '');
+    b.innerHTML = `<img src="${s.thumbUrl}" alt="Foto ${i + 1}">${pos >= 0 ? `<span class="n">${pos + 1}</span>` : ''}`;
+    b.addEventListener('click', async () => {
+      const at = state.selected.indexOf(i);
+      if (at >= 0) state.selected.splice(at, 1);
+      else if (state.selected.length < state.frame.photoCount) state.selected.push(i);
+      else return toast(`Maksimal ${state.frame.photoCount} foto. Lepas salah satu dulu.`);
+      renderShotsGrid();
+      await renderEditPreview();
+    });
+    box.appendChild(b);
+  });
+  $('#pickCount').textContent = `${state.selected.length} / ${state.frame.photoCount} dipilih`;
+}
+async function renderEditPreview() {
+  const photos = state.selected.map((i) => state.shots[i].thumbBmp);
+  const lut = await lutFor(state.filterId);
+  drawInto($('#editPreview'), composite(state.frame, photos, lut, { scale: 0.4 }), 480, 720);
+}
+$('#toDoneBtn').addEventListener('click', toDone);
+function toDone() {
+  // isi slot kosong dengan foto lain secara otomatis
+  for (let i = 0; i < state.shots.length && state.selected.length < state.frame.photoCount; i++) {
+    if (!state.selected.includes(i)) state.selected.push(i);
+  }
+  go('done');
+}
+
+// ---------- 7. selesai ----------
+async function midBitmap(shot) {
+  if (!shot.mid) {
+    const landscape = shot.thumbBmp.width >= shot.thumbBmp.height;
+    shot.mid = await createImageBitmap(shot.blob, landscape ? { resizeWidth: 1800, resizeQuality: 'high' } : { resizeHeight: 1800, resizeQuality: 'high' });
+  }
+  return shot.mid;
+}
+enter.done = async () => {
+  $('#printCount').textContent = state.pkg.prints;
+  for (const id of ['#printBtn', '#dlFramedBtn', '#dlZipBtn']) $(id).disabled = true;
+  const lut = await lutFor(state.filterId);
+  const photos = [];
+  for (const i of state.selected) photos.push(await midBitmap(state.shots[i]));
+  const full = composite(state.frame, photos, lut);
+  state.finalBlob = await canvasToBlob(full, 0.93);
+  if (state.finalUrl) URL.revokeObjectURL(state.finalUrl);
+  state.finalUrl = URL.createObjectURL(state.finalBlob);
+  drawInto($('#finalPreview'), full, 480, 720);
+  for (const id of ['#printBtn', '#dlFramedBtn', '#dlZipBtn']) $(id).disabled = false;
+};
+function stamp() {
+  const d = new Date();
+  const p = (n) => String(n).padStart(2, '0');
+  return `${d.getFullYear()}${p(d.getMonth() + 1)}${p(d.getDate())}-${p(d.getHours())}${p(d.getMinutes())}`;
+}
+function download(blob, name) {
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = name;
+  document.body.appendChild(a);
+  a.click();
+  setTimeout(() => {
+    URL.revokeObjectURL(a.href);
+    a.remove();
+  }, 4000);
+}
+$('#printBtn').addEventListener('click', () => {
+  const area = $('#printArea');
+  area.innerHTML = '';
+  for (let i = 0; i < (Number(state.pkg.prints) || 1); i++) {
+    const img = document.createElement('img');
+    img.src = state.finalUrl;
+    area.appendChild(img);
+  }
+  setTimeout(() => window.print(), 300);
+});
+$('#dlFramedBtn').addEventListener('click', () => download(state.finalBlob, `photobooth-${stamp()}-frame.jpg`));
+$('#dlZipBtn').addEventListener('click', async () => {
+  const btn = $('#dlZipBtn');
+  const bar = $('#zipProgress');
+  btn.disabled = true;
+  bar.style.display = 'block';
+  try {
+    const lut = await lutFor(state.filterId);
+    const files = [{ name: `photobooth-${stamp()}-frame.jpg`, bytes: new Uint8Array(await state.finalBlob.arrayBuffer()) }];
+    for (let i = 0; i < state.shots.length; i++) {
+      const s = state.shots[i];
+      const landscape = s.thumbBmp.width >= s.thumbBmp.height;
+      const bmp = await createImageBitmap(s.blob, landscape ? { resizeWidth: 3000, resizeQuality: 'high' } : { resizeHeight: 3000, resizeQuality: 'high' });
+      const out = await gradeToBlob(bmp, lut, { maxEdge: 3000 });
+      bmp.close();
+      files.push({ name: `foto-${String(i + 1).padStart(2, '0')}.jpg`, bytes: new Uint8Array(await out.arrayBuffer()) });
+      bar.firstElementChild.style.width = `${Math.round(((i + 1) / state.shots.length) * 100)}%`;
+    }
+    download(new Blob([makeZip(files)], { type: 'application/zip' }), `photobooth-${stamp()}.zip`);
+  } catch (e) {
+    log('ZIP gagal: ' + e.message);
+    toast('Gagal membuat ZIP: ' + e.message);
+  } finally {
+    btn.disabled = false;
+    setTimeout(() => (bar.style.display = 'none'), 1500);
+  }
+});
+$('#finishBtn').addEventListener('click', () => {
+  resetSession();
+  go('welcome');
+});
+function resetSession() {
+  for (const s of state.shots) {
+    URL.revokeObjectURL(s.thumbUrl);
+    s.thumbBmp?.close?.();
+    s.mid?.close?.();
+  }
+  state.shots = [];
+  state.selected = [];
+  state.filterId = 'asli';
+  state.finalBlob = null;
+  warnedMinute = false;
+  $('#printArea').innerHTML = '';
+}
+
+// ---------- panel operator ----------
+enter.operator = async () => {
+  for (const el of $$('[data-set]')) {
+    const k = el.dataset.set;
+    if (el.type === 'checkbox') el.checked = !!S[k];
+    else el.value = S[k] ?? '';
+  }
+  for (const el of $$('[data-pkg]')) {
+    const [i, k] = el.dataset.pkg.split('.');
+    el.value = S.packages[Number(i)][k];
+  }
+  await renderAssets();
+  log('Panel operator dibuka');
+};
+leave.operator = () => {
+  frameCache.clear();
+  bindTexts();
+};
+$('#opClose').addEventListener('click', () => go('welcome'));
+for (const el of $$('[data-set]')) {
+  el.addEventListener('change', () => {
+    const k = el.dataset.set;
+    S[k] = el.type === 'checkbox' ? el.checked : el.type === 'number' ? Number(el.value) : el.value;
+    saveSettings(S);
+  });
+}
+for (const el of $$('[data-pkg]')) {
+  el.addEventListener('change', () => {
+    const [i, k] = el.dataset.pkg.split('.');
+    S.packages[Number(i)][k] = el.type === 'number' ? Number(el.value) : el.value;
+    saveSettings(S);
+  });
+}
+$('#opConnect').addEventListener('click', async () => {
+  try {
+    S.demoCamera = false;
+    saveSettings(S);
+    await camera.pickAndConnect();
+  } catch (e) {
+    if (e.name !== 'NotFoundError') toast(e.message, 6000);
+  }
+});
+$('#opDemo').addEventListener('click', () => {
+  S.demoCamera = true;
+  saveSettings(S);
+  camera.useDemo();
+});
+$('#opDisconnect').addEventListener('click', () => {
+  S.demoCamera = false;
+  saveSettings(S);
+  camera.disconnect();
+});
+
+async function renderAssets() {
+  const frames = await listAssets('frame');
+  const fbox = $('#frameAssets');
+  fbox.innerHTML = frames.length ? '' : '<p class="muted" style="margin: 0">Belum ada frame unggahan.</p>';
+  for (const a of frames) {
+    const row = document.createElement('div');
+    row.className = 'asset';
+    const fr = await getFrame({ id: a.id, name: a.name, kind: 'upload', blob: a.blob });
+    row.innerHTML = `<span></span><b>${fr.photoCount} slot</b>`;
+    row.querySelector('span').textContent = a.name;
+    const del = Object.assign(document.createElement('button'), { className: 'btn sm', textContent: 'Hapus' });
+    del.onclick = async () => {
+      await deleteAsset(a.id);
+      renderAssets();
+    };
+    row.appendChild(del);
+    fbox.appendChild(row);
+  }
+  const filters = await listAssets('filter');
+  const lbox = $('#filterAssets');
+  lbox.innerHTML = filters.length ? '' : '<p class="muted" style="margin: 0">Belum ada filter unggahan.</p>';
+  for (const a of filters) {
+    const row = document.createElement('div');
+    row.className = 'asset';
+    row.innerHTML = '<span></span>';
+    row.querySelector('span').textContent = a.name;
+    const del = Object.assign(document.createElement('button'), { className: 'btn sm', textContent: 'Hapus' });
+    del.onclick = async () => {
+      await deleteAsset(a.id);
+      lutCache.delete(a.id);
+      renderAssets();
+    };
+    row.appendChild(del);
+    lbox.appendChild(row);
+  }
+}
+$('#frameUpload').addEventListener('change', async (e) => {
+  for (const file of e.target.files) {
+    try {
+      const fr = await prepareFrame({ id: 'tmp', name: file.name, kind: 'upload', blob: file }, frameTexts());
+      if (!fr.photoCount) throw new Error('tidak ada area transparan untuk foto');
+      await putAsset({ id: 'frame-' + Date.now() + Math.random().toString(16).slice(2, 6), type: 'frame', name: file.name.replace(/\.png$/i, ''), blob: file, created: Date.now() });
+      toast(`Frame "${file.name}" ditambahkan · ${fr.photoCount} slot foto`);
+    } catch (err) {
+      toast(`${file.name}: ${err.message}`, 6000);
+    }
+  }
+  e.target.value = '';
+  renderAssets();
+});
+$('#filterUpload').addEventListener('change', async (e) => {
+  for (const file of e.target.files) {
+    try {
+      await haldBlobToLut(file);
+      await putAsset({ id: 'filter-' + Date.now() + Math.random().toString(16).slice(2, 6), type: 'filter', name: file.name.replace(/\.(png|jpe?g)$/i, ''), blob: file, created: Date.now() });
+      toast(`Filter "${file.name}" ditambahkan`);
+    } catch (err) {
+      toast(`${file.name}: ${err.message}`, 6000);
+    }
+  }
+  e.target.value = '';
+  renderAssets();
+});
+$('#haldDl').addEventListener('click', async () => {
+  const h = identityHald(8);
+  const c = makeCanvas(h.width, h.height);
+  c.getContext('2d').putImageData(new ImageData(h.data, h.width, h.height), 0, 0);
+  const blob = await new Promise((r) => c.toBlob(r, 'image/png'));
+  download(blob, 'hald-identitas-512.png');
+});
+
+// ---------- mulai ----------
+renderSteps();
+bindTexts();
+renderCamStatus({ state: 'off', text: 'Kamera belum tersambung' });
+window.addEventListener('pagehide', () => camera.disconnect());
+autoConnect();
+log('Booth siap');

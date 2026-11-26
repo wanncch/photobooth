@@ -1,7 +1,7 @@
 // app.js — halaman Tes Kamera: sambung, live view, jepret, unduh, dan pulih otomatis.
 
-import { PtpDevice, TimeoutError, rcName, hex, sleep } from './ptp.js';
-import { SonyCamera, SONY, isPending } from './sony.js';
+import { PtpDevice, TimeoutError, rcName, hex, sleep } from '../lib/ptp.js';
+import { SonyCamera, SONY, isPending } from '../lib/sony.js';
 
 const $ = (id) => document.getElementById(id);
 const el = {

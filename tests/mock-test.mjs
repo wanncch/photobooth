@@ -1,6 +1,6 @@
 // Uji driver PTP/Sony dengan kamera tiruan (tanpa hardware).
-import { PtpDevice, TimeoutError, OC, hex } from '../tes-kamera/ptp.js';
-import { SonyCamera, SONY } from '../tes-kamera/sony.js';
+import { PtpDevice, TimeoutError, OC, hex } from '../lib/ptp.js';
+import { SonyCamera, SONY } from '../lib/sony.js';
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 let failures = 0;
