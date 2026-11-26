@@ -118,6 +118,31 @@ el.connect.addEventListener('click', async () => {
   }
 });
 el.reconnect.addEventListener('click', () => recover('ditekan manual'));
+$('diagBtn').addEventListener('click', diagnose);
+
+// Catat info kamera dan semua properti ke log, untuk dianalisis.
+async function diagnose() {
+  if (!connected || !cam) return toast('Sambungkan kamera dulu');
+  const was = lvPaused;
+  await pauseLiveView();
+  try {
+    const i = cam.info;
+    log(`== DIAGNOSTIK: ${i.manufacturer} ${i.model} fw ${i.deviceVersion}, vendor ext ${hex(i.vendorExtId)}`);
+    log('Operasi: ' + i.operations.map((x) => hex(x)).join(' '));
+    log('Event: ' + i.events.map((x) => hex(x)).join(' '));
+    const props = await cam.dumpProps();
+    log(`Properti (${props.length}, format ${cam.propVariant}):`);
+    const parts = props.map((p) => `${hex(p.code)}=${Array.isArray(p.value) ? '[' + p.value.length + ']' : typeof p.value === 'string' ? JSON.stringify(p.value) : hex(p.value)}${p.enabled ? '' : '(off)'}`);
+    for (let k = 0; k < parts.length; k += 6) log('  ' + parts.slice(k, k + 6).join('  '));
+    log('Event "foto baru" diterima sejauh ini: ' + eventCount);
+    log('== DIAGNOSTIK selesai');
+    toast('Diagnostik masuk ke log. Tekan Salin log.');
+  } catch (e) {
+    log('Diagnostik gagal: ' + e.message);
+  } finally {
+    lvPaused = was;
+  }
+}
 el.disconnect.addEventListener('click', () => teardown('Diputuskan'));
 
 async function start(device) {
@@ -212,9 +237,11 @@ async function recover(why) {
 }
 
 // ---------- event kamera ----------
+let eventCount = 0;
 function onCameraEvent(ev) {
   const p = ev.params.map((x) => hex(x, 8)).join(' ');
   if (ev.code === SONY.EV_OBJECT_ADDED) {
+    eventCount++;
     log(`Event: foto baru di kamera (${p})`);
     eventWaiters.forEach((w) => w());
     eventWaiters = [];
@@ -317,9 +344,11 @@ async function shootFlow() {
     await pauseLiveView();
     const tShot = performance.now();
     flash();
+    const evBefore = eventCount;
     await cam.shoot({ afMs: Number(el.afMs.value) });
     log(`Rana dilepas (${ms(tShot)})`);
-    const ready = await cam.waitForImage({ timeout: 15000, wake: waitEvent });
+    const ready = await cam.waitForImage({ timeout: 15000, wake: waitEvent, sawEvent: () => eventCount > evBefore });
+    if (eventCount === evBefore) log('Tidak ada event "foto baru" (0xC201) dari kamera selama menunggu');
     if (!ready) {
       throw new Error('Foto tidak datang dalam 15 detik. Cek: Still Img. Save Dest. = PC+Camera, fokus MF, format JPEG.');
     }

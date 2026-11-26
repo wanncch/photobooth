@@ -181,8 +181,15 @@ export class SonyCamera {
     const b = new Uint8Array(2);
     new DataView(b.buffer).setUint16(0, value, true);
     const r = await this.ptp.transaction(OC.SonySetControlDeviceB, [code], { dataOut: b, timeout: 5000 });
-    if (!r.ok) this.log(`Tombol ${hex(code)}=${value}: ${rcName(r.code)}`);
+    const name = code === SONY.HALF_PRESS ? 'setengah tekan' : code === SONY.FULL_PRESS ? 'tekan penuh' : hex(code);
+    this.log(`Rana ${name} ${value === 2 ? 'ditekan' : 'dilepas'}: ${rcName(r.code)}`);
     return r;
+  }
+
+  // Semua properti kamera (untuk diagnosis).
+  async dumpProps() {
+    const m = await this.readProps();
+    return [...m.values()].sort((a, b) => a.code - b.code);
   }
 
   // Setengah tekan (fokus), tekan penuh (jepret), lalu lepas. Sama seperti jari di tombol rana.
@@ -197,24 +204,44 @@ export class SonyCamera {
 
   async hasPendingFallback() {
     const r = await this.ptp.transaction(OC.GetObjectInfo, [SONY.CAPTURE_HANDLE], { timeout: 8000 });
-    if (!r.ok || !r.data) return false;
+    if (!r.ok || !r.data) {
+      if (r.code !== this._lastFallbackCode) this.log('GetObjectInfo(0xFFFFC001): ' + rcName(r.code));
+      this._lastFallbackCode = r.code;
+      return false;
+    }
     try {
-      return parseObjectInfo(r.data).size > 0;
+      const info = parseObjectInfo(r.data);
+      this.log(`GetObjectInfo(0xFFFFC001): ${info.filename || '-'} · ${info.size} byte`);
+      return info.size > 0;
     } catch {
       return false;
     }
   }
 
   // Tunggu sampai foto siap di buffer kamera, dengan batas waktu (tidak pernah menunggu selamanya).
-  async waitForImage({ timeout = 15000, wake = null } = {}) {
+  // Nilai 0xD215 dan hasil cara cadangan dicatat supaya penyebab kegagalan terlihat di log.
+  async waitForImage({ timeout = 15000, wake = null, sawEvent = () => false } = {}) {
     const t0 = performance.now();
+    let last;
+    let n = 0;
     while (performance.now() - t0 < timeout) {
+      n++;
       const v = await this.pendingCount().catch((e) => {
-        this.log('Cek foto: ' + e.message);
+        this.log('Cek foto (0x9209) gagal: ' + e.message);
         return undefined;
       });
+      if (v !== last) {
+        this.log(`0xD215 = ${v == null ? String(v) : hex(v)} (${Math.round(performance.now() - t0)} ms)`);
+        last = v;
+      }
       if (v != null && v > 0x8000) return true;
-      if (v === null && (await this.hasPendingFallback())) return true;
+      // Cara cadangan: kalau 0xD215 tidak bisa dipercaya, atau kamera sudah mengirim event foto baru.
+      if (v == null || (sawEvent() && n % 3 === 0) || n % 8 === 0) {
+        if (await this.hasPendingFallback()) {
+          this.log('Foto ditemukan lewat GetObjectInfo (cara cadangan)');
+          return true;
+        }
+      }
       await (wake ? Promise.race([sleep(400), wake()]) : sleep(400));
     }
     return false;
