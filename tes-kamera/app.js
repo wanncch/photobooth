@@ -66,12 +66,13 @@ let lvInFrame = false;
 let capturing = false;
 let checking = false;
 let recovering = false;
+let connecting = false;
 let watchTimer = null;
 let eventWaiters = [];
 
 function updateButtons() {
-  el.connect.disabled = connected || recovering;
-  el.known.disabled = connected || recovering;
+  el.connect.disabled = connected || recovering || connecting;
+  el.known.disabled = connected || recovering || connecting;
   el.reconnect.disabled = !usbDevice || recovering;
   el.disconnect.disabled = !connected;
   el.shoot.disabled = !connected || capturing || recovering;
@@ -145,18 +146,45 @@ async function diagnose() {
 }
 el.disconnect.addEventListener('click', () => teardown('Diputuskan'));
 
+// Menyambung dengan 3 percobaan: biasa, lalu reset PTP, lalu reset USB penuh.
 async function start(device) {
+  if (connecting || connected) return;
+  connecting = true;
   usbDevice = device;
   setStatus('busy', 'Menyambung…');
   updateButtons();
   try {
-    await openCamera();
-    afterConnected();
+    for (let attempt = 1; attempt <= 3; attempt++) {
+      try {
+        await openCamera();
+        connecting = false;
+        afterConnected();
+        return;
+      } catch (e) {
+        log(`Percobaan sambung ${attempt} gagal: ${e.message}`);
+        if (attempt === 3) throw e;
+        setStatus('busy', `Menyambung… (coba lagi ${attempt + 1}/3)`);
+        if (ptp && !ptp.closed) await ptp.classReset();
+        if (attempt === 2 && usbDevice.reset) {
+          try {
+            await usbDevice.reset();
+            log('Reset USB penuh dilakukan');
+          } catch (er) {
+            log('Reset USB penuh gagal: ' + er.message);
+            if (ptp) await ptp.close().catch(() => {});
+            ptp = null;
+          }
+        }
+        await sleep(800 * attempt);
+      }
+    }
   } catch (e) {
     log('GAGAL tersambung: ' + e.message);
     setStatus('err', 'Gagal tersambung');
     toast('Gagal tersambung. Cabut kabel, matikan lalu nyalakan kamera, coba lagi.', 6000);
     await closeQuietly();
+  } finally {
+    connecting = false;
     updateButtons();
   }
 }
@@ -444,7 +472,7 @@ function addShot(res, tShot) {
   const meta = document.createElement('div');
   meta.className = 'meta';
   const total = tShot ? `${ms(tShot)} dari jepret sampai tampil` : 'dari tombol fisik';
-  meta.innerHTML = `<b></b><br>${(res.bytes.length / 1048576).toFixed(2)} MB · ${res.info.width || '?'}×${res.info.height || '?'}<br>${total}<br>`;
+  meta.innerHTML = `<b></b><br>${(res.bytes.length / 1048576).toFixed(2)} MB${res.info.width ? ` · ${res.info.width}×${res.info.height}` : ''}<br>${total}<br>`;
   meta.querySelector('b').textContent = name;
   const a = document.createElement('a');
   a.href = url;

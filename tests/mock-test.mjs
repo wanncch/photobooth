@@ -46,8 +46,8 @@ function fakeJpeg(size, seed = 7) {
 }
 
 class MockCamera {
-  constructor({ variant = 'v1', staleOnce = false, hangLiveViewOnce = false, maxIn = 16384, reportPending = true, cameraOnly = false, pendingStyle = 'flag', lockSaveDest = false } = {}) {
-    Object.assign(this, { variant, staleOnce, hangLiveViewOnce, maxIn, reportPending, pendingStyle, lockSaveDest });
+  constructor({ variant = 'v1', staleOnce = false, hangLiveViewOnce = false, maxIn = 16384, reportPending = true, cameraOnly = false, pendingStyle = 'flag', lockSaveDest = false, emptyInfoTimes = 0 } = {}) {
+    Object.assign(this, { variant, staleOnce, hangLiveViewOnce, maxIn, reportPending, pendingStyle, lockSaveDest, emptyInfoTimes });
     this.saveDest = cameraOnly ? 0x10 : 0x11;
     this.opened = false;
     this.session = false;
@@ -221,6 +221,11 @@ class MockCamera {
       }
       case OC.GetObjectInfo:
         if (params[0] !== SONY.CAPTURE_HANDLE || !this.pending) return this.resp(0x2009, tid);
+        if (this.emptyInfoTimes > 0) {
+          this.emptyInfoTimes--;
+          this.data(code, tid, new Uint8Array(0)); // seperti ZV-E10: OK tapi info masih kosong
+          return this.ok(code, tid);
+        }
         if (this.staleOnce) {
           this.staleOnce = false;
           this.pushIn(new Uint8Array([1, 2, 3, 4, 5])); // sampah pendek
@@ -381,6 +386,15 @@ await scenario('0xD215 berupa jumlah biasa (1, bukan 0x8001)', { pendingStyle: '
   check(await cam.waitForImage({ timeout: 5000 }), 'nilai 1 dikenali sebagai foto menunggu');
   const res = await cam.downloadPending();
   check(res.bytes.length === mock.photo.length, 'foto terunduh');
+});
+
+await scenario('Info foto kosong sesaat setelah jepret (perilaku ZV-E10)', { pendingStyle: 'count', emptyInfoTimes: 3 }, async ({ mock, cam, logs }) => {
+  await cam.connect();
+  await cam.shoot({ afMs: 20 });
+  check(await cam.waitForImage({ timeout: 5000 }), 'foto terdeteksi');
+  const res = await cam.downloadPending();
+  check(res.bytes.length === mock.photo.length, 'foto tetap terunduh setelah info kosong 3x');
+  check(logs.some((l) => l.includes('belum lengkap')), 'percobaan ulang tercatat di log');
 });
 
 console.log(failures ? `\n${failures} pemeriksaan GAGAL` : '\nSemua pemeriksaan lolos');

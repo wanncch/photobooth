@@ -7,7 +7,7 @@ export const SONY = {
   VENDOR_ID: 0x054c,
   HALF_PRESS: 0xd2c1, // S1: fokus
   FULL_PRESS: 0xd2c2, // S2: jepret
-  OBJECT_IN_MEMORY: 0xd215, // jumlah foto menunggu di buffer kamera (sering ditandai bit 0x8000)
+  OBJECT_IN_MEMORY: 0xd215, // jumlah foto menunggu di buffer (ZV-E10: 1; kamera lain: 0x8001)
   SAVE_DEST: 0xd222, // tujuan simpan foto: 0x01 PC saja, 0x11 PC+kamera, 0x10 kamera saja
   CAPTURE_HANDLE: 0xffffc001,
   LIVEVIEW_HANDLE: 0xffffc002,
@@ -289,13 +289,33 @@ export class SonyCamera {
     return false;
   }
 
-  async downloadPending({ onProgress } = {}) {
-    let r = await this.ptp.transaction(OC.GetObjectInfo, [SONY.CAPTURE_HANDLE], { timeout: 20000 });
-    if (!r.ok || !r.data) throw new Error('Info foto gagal: ' + rcName(r.code));
-    const info = parseObjectInfo(r.data);
+  // ZV-E10: tepat setelah 0xD215 berubah, info foto kadang masih kosong. Coba ulang sebentar.
+  async downloadPending({ onProgress, retries = 15 } = {}) {
+    let info = null;
+    let lastCode = null;
+    for (let i = 0; i <= retries && !info; i++) {
+      if (i) await sleep(150);
+      const r = await this.ptp.transaction(OC.GetObjectInfo, [SONY.CAPTURE_HANDLE], { timeout: 20000 });
+      lastCode = r.code;
+      if (r.ok && r.data && r.data.length >= 52) {
+        try {
+          const oi = parseObjectInfo(r.data);
+          if (oi.size > 0) info = oi;
+        } catch {
+          /* belum lengkap, coba lagi */
+        }
+      }
+      if (!info && i === 0) this.log(`Info foto belum lengkap (${rcName(r.code)}, ${r.data ? r.data.length : 0} byte), menunggu sebentar…`);
+    }
+    if (!info) throw new Error('Info foto tidak kunjung siap (' + rcName(lastCode) + ')');
     const t0 = performance.now();
-    r = await this.ptp.transaction(OC.GetObject, [SONY.CAPTURE_HANDLE], { timeout: 20000, onProgress });
-    if (!r.ok || !r.data) throw new Error('Unduh foto gagal: ' + rcName(r.code));
+    let r = await this.ptp.transaction(OC.GetObject, [SONY.CAPTURE_HANDLE], { timeout: 20000, onProgress });
+    if (!r.ok || !r.data || r.data.length === 0) {
+      this.log('Unduh pertama gagal (' + rcName(r.code) + '), coba sekali lagi');
+      await sleep(300);
+      r = await this.ptp.transaction(OC.GetObject, [SONY.CAPTURE_HANDLE], { timeout: 20000, onProgress });
+    }
+    if (!r.ok || !r.data || r.data.length === 0) throw new Error('Unduh foto gagal: ' + rcName(r.code));
     return { info, bytes: r.data, ms: performance.now() - t0 };
   }
 
