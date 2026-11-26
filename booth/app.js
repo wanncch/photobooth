@@ -269,7 +269,8 @@ function renderClock() {
 async function timeUp() {
   if (clock.up) return;
   clock.up = true;
-  if (state.screen === 'session') {
+  const fromSession = state.screen === 'session';
+  if (fromSession) {
     toast('Waktu habis! Fotomu langsung diproses', 3500);
     state.ending = true;
     $('#shutterBtn').disabled = true;
@@ -279,6 +280,12 @@ async function timeUp() {
     toast('Waktu habis dan belum ada foto yang tersimpan', 5000);
     resetSession();
     return go('welcome');
+  }
+  if (fromSession) {
+    // belum sempat memilih: pakai foto-foto terakhir (pose biasanya makin luwes), urut sesuai waktu jepret
+    const n = state.frame.photoCount;
+    const first = Math.max(0, state.shots.length - n);
+    state.selected = state.shots.slice(first).map((_, i) => first + i);
   }
   toDone();
 }
