@@ -15,6 +15,7 @@ export const DEFAULTS = {
   editSeconds: 180,
   demoCamera: false,
   fullscreen: true,
+  hiddenFrames: [],
 };
 
 export function loadSettings() {

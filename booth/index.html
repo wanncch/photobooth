@@ -7,7 +7,7 @@
 <title>Photobooth</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,700..800&family=Plus+Jakarta+Sans:wght@500;600;700;800&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,700..800&family=Plus+Jakarta+Sans:wght@500;600;700;800&family=Great+Vibes&family=Playfair+Display:wght@600;700&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="./style.css">
 </head>
 <body>
@@ -46,7 +46,7 @@
 <!-- 3. Frame -->
 <section class="screen" id="frame">
   <div class="topbar"><div class="logo"><b class="disp" data-bind="boothName">PHOTOBOOTH</b></div><div class="steps" data-step="2"></div></div>
-  <h1 class="title disp">Pilih frame favoritmu</h1>
+  <div class="row"><h1 class="title disp">Pilih frame favoritmu</h1><span class="spacer"></span><div class="chips" id="frameCats"></div></div>
   <div class="frame-wrap">
     <div class="frame-preview"><canvas id="framePreview" width="400" height="600"></canvas></div>
     <div class="frame-list" id="frameList"></div>
@@ -168,6 +168,8 @@
       <p class="muted" style="margin: 0">PNG berlatar transparan, misalnya 1200×1800 px. Area foto dibiarkan transparan dan slotnya terdeteksi otomatis.</p>
       <label class="btn sm" style="align-self: flex-start">+ Unggah PNG<input type="file" accept="image/png" id="frameUpload" hidden multiple></label>
       <div id="frameAssets"></div>
+      <b style="margin-top: 8px">Frame bawaan yang ditampilkan ke pelanggan</b>
+      <div id="builtinToggles" class="toggles"></div>
     </div>
     <div class="card op-card">
       <h2 class="disp">Filter dari Lightroom</h2>

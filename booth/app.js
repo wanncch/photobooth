@@ -2,7 +2,7 @@
 
 import { BoothCamera } from './camera.js';
 import { loadSettings, saveSettings, putAsset, deleteAsset, listAssets } from './store.js';
-import { BUILTIN_FRAMES } from '../lib/frames.js';
+import { BUILTIN_FRAMES, FRAME_CATEGORIES } from '../lib/frames.js';
 import { BUILTIN_FILTERS, builtinLut, lutFromHald, identityHald, applyLut } from '../lib/filters.js';
 import { prepareFrame, composite, gradeToBlob, canvasToBlob, makeCanvas } from '../lib/compose.js';
 import { makeZip } from '../lib/zip.js';
@@ -138,17 +138,21 @@ enter.package = () => {
 // ---------- 3. frame ----------
 function frameTexts() {
   const d = new Date().toLocaleDateString('id-ID', { day: 'numeric', month: 'long', year: 'numeric' });
-  return { title: S.eventName || S.boothName || 'PHOTOBOOTH', subtitle: S.eventName ? `${d} · ${S.boothName}` : d };
+  const booth = S.boothName || 'PHOTOBOOTH';
+  return { title: S.eventName || booth, subtitle: S.eventName ? `${d} · ${booth}` : d, event: S.eventName || '', booth, date: d };
 }
 async function getFrame(def) {
   const key = def.id + '|' + JSON.stringify(frameTexts());
   if (!frameCache.has(key)) frameCache.set(key, await prepareFrame(def, frameTexts()));
   return frameCache.get(key);
 }
-async function allFrameDefs() {
+async function allFrameDefs({ includeHidden = false } = {}) {
   const uploads = await listAssets('frame').catch(() => []);
-  return [...BUILTIN_FRAMES.map((f) => ({ id: f.id, name: f.name, kind: 'builtin' })), ...uploads.map((a) => ({ id: a.id, name: a.name, kind: 'upload', blob: a.blob }))];
+  const hidden = new Set(S.hiddenFrames || []);
+  const builtins = BUILTIN_FRAMES.filter((f) => includeHidden || !hidden.has(f.id)).map((f) => ({ id: f.id, name: f.name, kind: 'builtin', cats: f.cats }));
+  return [...uploads.map((a) => ({ id: a.id, name: a.name, kind: 'upload', blob: a.blob, cats: ['upload'] })), ...builtins];
 }
+let frameCat = 'all';
 function drawInto(canvas, src, maxW, maxH) {
   const s = Math.min(maxW / src.width, maxH / src.height);
   canvas.width = Math.round(src.width * s);
@@ -157,16 +161,32 @@ function drawInto(canvas, src, maxW, maxH) {
 }
 enter.frame = async () => {
   const defs = await allFrameDefs();
+  if (!defs.length) return toast('Semua frame disembunyikan. Aktifkan lagi di panel operator.');
   if (!defs.find((d) => d.id === state.frameId)) state.frameId = defs[0].id;
+  const cats = [...FRAME_CATEGORIES.filter((c) => c.id === 'all' || defs.some((d) => d.cats.includes(c.id)))];
+  if (defs.some((d) => d.kind === 'upload')) cats.splice(1, 0, { id: 'upload', name: 'Unggahan' });
+  if (!cats.find((c) => c.id === frameCat)) frameCat = 'all';
+  const chips = $('#frameCats');
+  chips.innerHTML = '';
+  for (const c of cats) {
+    const b = Object.assign(document.createElement('button'), { className: 'chip' + (c.id === frameCat ? ' sel' : ''), textContent: c.name });
+    b.addEventListener('click', () => {
+      frameCat = c.id;
+      enter.frame();
+    });
+    chips.appendChild(b);
+  }
   const list = $('#frameList');
   list.innerHTML = '';
-  for (const def of defs) {
+  for (const def of defs.filter((d) => frameCat === 'all' || d.cats.includes(frameCat))) {
     const fr = await getFrame(def);
     const b = document.createElement('button');
     b.className = 'frame-item' + (def.id === state.frameId ? ' sel' : '');
     const c = document.createElement('canvas');
     drawInto(c, composite(fr, [], null, { scale: 0.15 }), 180, 270);
-    b.append(c, Object.assign(document.createElement('span'), { textContent: `${def.name} · ${fr.photoCount} foto` }));
+    const lbl = Object.assign(document.createElement('span'), { className: 'lbl', textContent: def.name });
+    lbl.appendChild(Object.assign(document.createElement('small'), { textContent: `${fr.photoCount} foto` }));
+    b.append(c, lbl);
     b.addEventListener('click', async () => {
       state.frameId = def.id;
       $$('.frame-item').forEach((x) => x.classList.toggle('sel', x === b));
@@ -177,7 +197,7 @@ enter.frame = async () => {
   await showFramePreview();
 };
 async function showFramePreview() {
-  const def = (await allFrameDefs()).find((d) => d.id === state.frameId);
+  const def = (await allFrameDefs({ includeHidden: true })).find((d) => d.id === state.frameId);
   state.frame = await getFrame(def);
   drawInto($('#framePreview'), composite(state.frame, [], null, { scale: 0.4 }), 480, 720);
   $('#frameSummary').textContent = `${state.pkg.minutes} menit · ${state.frame.name}`;
@@ -581,6 +601,20 @@ async function renderAssets() {
     };
     row.appendChild(del);
     fbox.appendChild(row);
+  }
+  const tbox = $('#builtinToggles');
+  tbox.innerHTML = '';
+  for (const f of BUILTIN_FRAMES) {
+    const l = document.createElement('label');
+    const cb = Object.assign(document.createElement('input'), { type: 'checkbox', checked: !(S.hiddenFrames || []).includes(f.id) });
+    cb.addEventListener('change', () => {
+      const h = new Set(S.hiddenFrames || []);
+      cb.checked ? h.delete(f.id) : h.add(f.id);
+      S.hiddenFrames = [...h];
+      saveSettings(S);
+    });
+    l.append(cb, document.createTextNode(f.name));
+    tbox.appendChild(l);
   }
   const filters = await listAssets('filter');
   const lbox = $('#filterAssets');

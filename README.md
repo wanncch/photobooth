@@ -11,7 +11,8 @@ Aplikasi photobooth self-service berbasis web yang mengontrol kamera mirrorless 
 | `lib/ptp.js` | Komunikasi PTP lewat WebUSB: antrean perintah, batas waktu, buang paket nyasar, reset |
 | `lib/sony.js` | Perintah Sony PC Remote: handshake, tombol rana, foto menunggu (0xD215), tujuan simpan (0xD222), live view |
 | `lib/filters.js` | Filter LUT 3D: 5 filter bawaan + HALD dari preset Lightroom |
-| `lib/frames.js` | Frame bawaan dan deteksi slot otomatis dari PNG transparan (Canva) |
+| `lib/frames.js` | Deteksi slot otomatis dari PNG transparan (Canva) |
+| `lib/frame-designs.js` | 13 frame bawaan 4R (Grid, Strip, Foto besar, Wedding & acara). Teks diambil dari nama booth/acara dan tanggal |
 | `lib/compose.js` | Gabung foto + filter + frame (4R 1200×1800) |
 | `lib/zip.js` | Membuat ZIP di browser |
 | `tests/` | Uji otomatis: kamera tiruan, filter, frame, ZIP |
