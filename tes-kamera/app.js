@@ -1,7 +1,7 @@
 // app.js — halaman Tes Kamera: sambung, live view, jepret, unduh, dan pulih otomatis.
 
 import { PtpDevice, TimeoutError, rcName, hex, sleep } from './ptp.js';
-import { SonyCamera, SONY } from './sony.js';
+import { SonyCamera, SONY, isPending } from './sony.js';
 
 const $ = (id) => document.getElementById(id);
 const el = {
@@ -168,6 +168,14 @@ async function openCamera() {
   }
   cam = new SonyCamera(ptp, log);
   await cam.connect();
+  try {
+    const dest = await cam.ensureSaveToHost();
+    if (dest != null && !(dest & 0x01)) {
+      toast('Kamera menolak mengubah tujuan simpan. Atur Still Img. Save Dest. = PC+Camera di menu kamera.', 8000);
+    }
+  } catch (e) {
+    log('Cek tujuan simpan gagal: ' + e.message);
+  }
 }
 
 function afterConnected() {
@@ -399,7 +407,7 @@ async function downloadAll(tShot) {
     log(`Terunduh: ${res.info.filename || 'foto'} · ${(res.bytes.length / 1048576).toFixed(2)} MB · ${Math.round(res.ms)} ms`);
     addShot(res, tShot);
     const more = await cam.pendingCount().catch(() => null);
-    if (!(more > 0x8000)) break;
+    if (!isPending(more)) break;
     log('Masih ada foto menunggu, unduh lagi');
   }
 }
@@ -468,7 +476,7 @@ async function checkPending(why) {
   try {
     const v = await cam.pendingCount();
     // Kalau tombol Jepret ditekan selama pengecekan, biarkan alur jepret yang mengunduh.
-    if (v != null && v > 0x8000 && !capturing) {
+    if (isPending(v) && !capturing) {
       log(`Ada foto dari tombol fisik (${why}), mengunduh…`);
       capturing = true;
       mine = true;

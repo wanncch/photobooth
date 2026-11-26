@@ -7,7 +7,8 @@ export const SONY = {
   VENDOR_ID: 0x054c,
   HALF_PRESS: 0xd2c1, // S1: fokus
   FULL_PRESS: 0xd2c2, // S2: jepret
-  OBJECT_IN_MEMORY: 0xd215, // > 0x8000 berarti ada foto menunggu di buffer kamera
+  OBJECT_IN_MEMORY: 0xd215, // jumlah foto menunggu di buffer kamera (sering ditandai bit 0x8000)
+  SAVE_DEST: 0xd222, // tujuan simpan foto: 0x01 PC saja, 0x11 PC+kamera, 0x10 kamera saja
   CAPTURE_HANDLE: 0xffffc001,
   LIVEVIEW_HANDLE: 0xffffc002,
   EV_OBJECT_ADDED: 0xc201,
@@ -15,6 +16,11 @@ export const SONY = {
   EV_PROPERTY_CHANGED: 0xc203,
   EV_CAPTURED: 0xc206, // SDIE_CapturedEvent: kamera melapor sudah memotret
 };
+
+export const SAVE_DEST_NAME = { 0x01: 'PC saja', 0x11: 'PC+Kamera', 0x10: 'Kamera saja' };
+
+// 0x8001 dan 1 sama-sama berarti "ada 1 foto menunggu"; 0 dan 0x8000 berarti kosong.
+export const isPending = (v) => typeof v === 'number' && (v & 0x7fff) > 0;
 
 // Data properti 0x9209: u64 jumlah, lalu per properti:
 // kode u16, tipe u16, getSet u8, isEnabled u8, nilai default, nilai sekarang, form u8 (+ isi form).
@@ -187,6 +193,41 @@ export class SonyCamera {
     return r;
   }
 
+  // Ubah setelan kamera (SetControlDeviceA). Ukuran nilai mengikuti tipe data properti.
+  async setProp(code, value, type) {
+    const size = type === 1 || type === 2 ? 1 : type === 3 || type === 4 ? 2 : 4;
+    const b = new Uint8Array(size);
+    const v = new DataView(b.buffer);
+    if (size === 1) v.setUint8(0, value);
+    else if (size === 2) v.setUint16(0, value, true);
+    else v.setUint32(0, value, true);
+    const r = await this.ptp.transaction(OC.SonySetControlDeviceA, [code], { dataOut: b, timeout: 5000 });
+    this.log(`Ubah ${hex(code)} ke ${hex(value, 2)}: ${rcName(r.code)}`);
+    return r;
+  }
+
+  async getSaveDest() {
+    const p = (await this.readProps()).get(SONY.SAVE_DEST);
+    return p || null;
+  }
+
+  // Pastikan foto dikirim ke tablet (PC+Kamera). Mengembalikan nilai akhir 0xD222.
+  async ensureSaveToHost() {
+    const p = await this.getSaveDest();
+    if (!p) {
+      this.log('Kamera tidak melaporkan tujuan simpan (0xD222)');
+      return null;
+    }
+    this.log(`Tujuan simpan foto (0xD222): ${SAVE_DEST_NAME[p.value] || hex(p.value, 2)}`);
+    if (p.value & 0x01) return p.value;
+    await this.setProp(SONY.SAVE_DEST, 0x11, p.type);
+    await sleep(300);
+    const after = await this.getSaveDest();
+    const v = after ? after.value : null;
+    this.log(`Tujuan simpan sekarang: ${v == null ? '?' : SAVE_DEST_NAME[v] || hex(v, 2)}`);
+    return v;
+  }
+
   // Semua properti kamera (untuk diagnosis).
   async dumpProps() {
     const m = await this.readProps();
@@ -235,7 +276,7 @@ export class SonyCamera {
         this.log(`0xD215 = ${v == null ? String(v) : hex(v)} (${Math.round(performance.now() - t0)} ms)`);
         last = v;
       }
-      if (v != null && v > 0x8000) return true;
+      if (isPending(v)) return true;
       // Cara cadangan: kalau 0xD215 tidak bisa dipercaya, atau kamera sudah mengirim event foto baru.
       if (v == null || (sawEvent() && n % 3 === 0) || n % 8 === 0) {
         if (await this.hasPendingFallback()) {

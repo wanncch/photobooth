@@ -46,8 +46,9 @@ function fakeJpeg(size, seed = 7) {
 }
 
 class MockCamera {
-  constructor({ variant = 'v1', staleOnce = false, hangLiveViewOnce = false, maxIn = 16384, reportPending = true, cameraOnly = false } = {}) {
-    Object.assign(this, { variant, staleOnce, hangLiveViewOnce, maxIn, reportPending, cameraOnly });
+  constructor({ variant = 'v1', staleOnce = false, hangLiveViewOnce = false, maxIn = 16384, reportPending = true, cameraOnly = false, pendingStyle = 'flag', lockSaveDest = false } = {}) {
+    Object.assign(this, { variant, staleOnce, hangLiveViewOnce, maxIn, reportPending, pendingStyle, lockSaveDest });
+    this.saveDest = cameraOnly ? 0x10 : 0x11;
     this.opened = false;
     this.session = false;
     this.pending = 0;
@@ -140,7 +141,7 @@ class MockCamera {
     const params = [];
     for (let i = 12; i + 4 <= bytes.length; i += 4) params.push(v.getUint32(i, true));
     if (type === 1) {
-      if (code === OC.SonySetControlDeviceB) {
+      if (code === OC.SonySetControlDeviceB || code === OC.SonySetControlDeviceA) {
         this.pendingCmd = { code, tid, params };
         return { status: 'ok', bytesWritten: bytes.length };
       }
@@ -156,14 +157,17 @@ class MockCamera {
   resp(rc, tid) { this.pushIn(container(3, rc, tid)); }
   data(code, tid, payload) { this.pushIn(container(2, code, tid, payload)); }
   props() {
-    const w = new W().u64(4);
+    const w = new W().u64(5);
+    // 0xD222: tujuan simpan, u8 enum
+    w.u16(0xd222).u16(2).u8(1).u8(1).u8(0x11).u8(this.saveDest).u8(2).u16(3).u8(0x01).u8(0x11).u8(0x10);
+    if (this.variant === 'v2') w.u16(3).u8(0x01).u8(0x11).u8(0x10);
     // 0x5007 aperture: u16 enum
     w.u16(0x5007).u16(4).u8(1).u8(1).u16(280).u16(400).u8(2).u16(3).u16(280).u16(400).u16(560);
     if (this.variant === 'v2') w.u16(2).u16(280).u16(400);
     // 0xD20D: string, tanpa form
     w.u16(0xd20d).u16(0xffff).u8(0).u8(1).str('').str('ZV').u8(0);
     // 0xD215: object in memory
-    if (this.reportPending) w.u16(0xd215).u16(4).u8(0).u8(1).u16(0).u16(this.pending ? 0x8000 + this.pending : 0).u8(0);
+    if (this.reportPending) w.u16(0xd215).u16(4).u8(0).u8(1).u16(0).u16(this.pending ? (this.pendingStyle === 'count' ? this.pending : 0x8000 + this.pending) : 0).u8(0);
     else w.u16(0xd216).u16(4).u8(0).u8(1).u16(0).u16(0).u8(0);
     // 0x500E: range i32
     w.u16(0x500e).u16(5).u8(1).u8(1).u32(0).u32(5).u8(1).u32(0).u32(10).u32(1);
@@ -196,13 +200,17 @@ class MockCamera {
       case OC.SonyGetAllDevicePropData:
         this.data(code, tid, this.props());
         return this.ok(code, tid);
+      case OC.SonySetControlDeviceA: {
+        if (params[0] === 0xd222 && !this.lockSaveDest) this.saveDest = dataOut[0];
+        return this.ok(code, tid);
+      }
       case OC.SonySetControlDeviceB: {
         const val = new DataView(dataOut.buffer, dataOut.byteOffset, 2).getUint16(0, true);
         if (params[0] === SONY.FULL_PRESS && val === 2) this.s2 = 2;
         if (params[0] === SONY.FULL_PRESS && val === 1 && this.s2 === 2) {
           this.s2 = 1;
           setTimeout(() => this.pushEvent(0xc206, [0]), 80);
-          if (!this.cameraOnly) {
+          if (this.saveDest & 0x01) {
             setTimeout(() => {
               this.pending++;
               this.pushEvent(0xc201, [SONY.CAPTURE_HANDLE]);
@@ -355,6 +363,24 @@ await scenario('Foto hanya disimpan di kamera (Camera Only)', { cameraOnly: true
   check(ready === false, 'menyerah setelah batas waktu, tidak macet');
   check(logs.some((l) => l.includes('EVENT 0xC206')), 'event 0xC206 (sudah memotret) diterima');
   check(logs.some((l) => l.startsWith('0xD215 = 0x0000')), 'nilai 0xD215 tercatat di log');
+});
+
+await scenario('Tujuan simpan Kamera saja diubah otomatis ke PC+Kamera', { cameraOnly: true }, async ({ mock, cam }) => {
+  await cam.connect();
+  const v = await cam.ensureSaveToHost();
+  check(v === 0x11 && mock.saveDest === 0x11, 'tujuan simpan sekarang PC+Kamera');
+  await cam.shoot({ afMs: 20 });
+  check(await cam.waitForImage({ timeout: 5000 }), 'foto datang setelah tujuan simpan diubah');
+  const res = await cam.downloadPending();
+  check(res.bytes.length === mock.photo.length, 'foto terunduh');
+});
+
+await scenario('0xD215 berupa jumlah biasa (1, bukan 0x8001)', { pendingStyle: 'count' }, async ({ mock, cam }) => {
+  await cam.connect();
+  await cam.shoot({ afMs: 20 });
+  check(await cam.waitForImage({ timeout: 5000 }), 'nilai 1 dikenali sebagai foto menunggu');
+  const res = await cam.downloadPending();
+  check(res.bytes.length === mock.photo.length, 'foto terunduh');
 });
 
 console.log(failures ? `\n${failures} pemeriksaan GAGAL` : '\nSemua pemeriksaan lolos');

@@ -9,6 +9,7 @@ export const OC = {
   GetObject: 0x1009,
   SonySDIOConnect: 0x9201,
   SonyGetExtDeviceInfo: 0x9202,
+  SonySetControlDeviceA: 0x9205,
   SonySetControlDeviceB: 0x9207,
   SonyGetAllDevicePropData: 0x9209,
 };
