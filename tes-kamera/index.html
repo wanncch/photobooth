@@ -1,0 +1,142 @@
+<!doctype html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#EDE7FF">
+<title>Tes Kamera · Photobooth</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,700..800&family=Plus+Jakarta+Sans:wght@500;600;700;800&display=swap" rel="stylesheet">
+<style>
+  :root {
+    --bg: #EDE7FF; --ink: #16131F; --muted: #4A4560; --white: #FFFFFF;
+    --lime: #C8F560; --pink: #FF5CA8; --pink-soft: #FF8CC6; --sun: #FFD23F; --sky: #7CC7FF;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--ink); font-family: 'Plus Jakarta Sans', system-ui, sans-serif; }
+  .disp { font-family: 'Bricolage Grotesque', 'Plus Jakarta Sans', sans-serif; font-weight: 800; letter-spacing: -0.02em; }
+  .wrap { max-width: 1280px; margin: 0 auto; padding: 20px 20px 48px; display: flex; flex-direction: column; gap: 18px; }
+  header { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; }
+  h1 { margin: 0; font-size: clamp(28px, 4vw, 40px); }
+  .pill { display: inline-flex; align-items: center; gap: 8px; padding: 8px 14px; border: 2.5px solid var(--ink); border-radius: 999px; background: var(--white); font-weight: 700; font-size: 15px; }
+  .dot { width: 12px; height: 12px; border-radius: 50%; border: 2px solid var(--ink); background: #B8B2C8; flex-shrink: 0; }
+  .dot.ok { background: #2BB673; } .dot.busy { background: var(--sun); } .dot.err { background: #FF3B3B; }
+  .grid { display: flex; flex-wrap: wrap; gap: 18px; align-items: flex-start; }
+  .main { flex: 999 1 560px; min-width: 0; display: flex; flex-direction: column; gap: 18px; }
+  .side { flex: 1 1 320px; min-width: 0; display: flex; flex-direction: column; gap: 18px; }
+  .card { background: var(--white); border: 3px solid var(--ink); border-radius: 24px; box-shadow: 5px 5px 0 var(--ink); padding: 16px; }
+  .card h2 { margin: 0 0 10px; font-size: 22px; }
+  .stage { position: relative; aspect-ratio: 3 / 2; background: #2C2740; border: 3px solid var(--ink); border-radius: 24px; box-shadow: 5px 5px 0 var(--ink); overflow: hidden; display: flex; align-items: center; justify-content: center; }
+  .stage canvas { width: 100%; height: 100%; object-fit: contain; display: block; }
+  .stage.mirror canvas { transform: scaleX(-1); }
+  .stage .empty { position: absolute; color: #D8D2EC; font-weight: 700; text-align: center; padding: 20px; line-height: 1.5; }
+  .stage .fps { position: absolute; right: 12px; top: 12px; }
+  .countdown { position: absolute; inset: 0; display: none; align-items: center; justify-content: center; }
+  .countdown span { width: 190px; height: 190px; border-radius: 50%; background: var(--sun); border: 4px solid var(--ink); box-shadow: 7px 7px 0 #000; display: flex; align-items: center; justify-content: center; font-size: 120px; transform: rotate(-6deg); }
+  .flash { position: absolute; inset: 0; background: #fff; opacity: 0; pointer-events: none; transition: opacity .35s; }
+  .row { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
+  button, .btn { font: 800 16px 'Plus Jakarta Sans', sans-serif; color: var(--ink); min-height: 52px; padding: 0 20px; border: 3px solid var(--ink); border-radius: 999px; background: var(--white); box-shadow: 4px 4px 0 var(--ink); cursor: pointer; text-decoration: none; display: inline-flex; align-items: center; justify-content: center; gap: 8px; }
+  button:active { transform: translate(2px, 2px); box-shadow: 2px 2px 0 var(--ink); }
+  button:disabled { opacity: .45; cursor: not-allowed; }
+  .primary { background: var(--lime); } .hot { background: var(--pink); }
+  .shoot { min-height: 72px; font-size: 22px; padding: 0 34px; background: var(--pink); }
+  label.opt { display: inline-flex; align-items: center; gap: 8px; font-weight: 700; font-size: 15px; }
+  label.opt input { width: 22px; height: 22px; accent-color: var(--pink); }
+  select { font: 700 15px 'Plus Jakarta Sans', sans-serif; padding: 8px 10px; border: 2.5px solid var(--ink); border-radius: 12px; background: var(--white); }
+  .shots { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 12px; }
+  .shot { border: 2.5px solid var(--ink); border-radius: 16px; overflow: hidden; background: var(--white); display: flex; flex-direction: column; }
+  .shot img { width: 100%; aspect-ratio: 3 / 2; object-fit: cover; display: block; background: #ddd; }
+  .shot .meta { padding: 8px 10px; font-size: 12.5px; line-height: 1.4; }
+  .shot a { font-weight: 800; color: var(--ink); }
+  .progress { height: 14px; border: 2.5px solid var(--ink); border-radius: 999px; background: var(--bg); overflow: hidden; display: none; }
+  .progress div { height: 100%; width: 0; background: var(--lime); border-right: 2.5px solid var(--ink); }
+  ol.check { margin: 0; padding-left: 20px; line-height: 1.55; font-size: 14.5px; }
+  ol.check b { font-weight: 800; }
+  .log { height: 260px; overflow: auto; background: var(--ink); color: #E8E3FA; border-radius: 14px; padding: 10px 12px; font: 12.5px/1.5 ui-monospace, Menlo, Consolas, monospace; white-space: pre-wrap; word-break: break-word; }
+  .note { font-size: 14px; color: var(--muted); font-weight: 600; margin: 0; }
+  .toast { position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%); max-width: 92vw; background: var(--ink); color: #fff; padding: 12px 18px; border-radius: 16px; font-weight: 700; display: none; z-index: 10; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <h1 class="disp">Tes Kamera ✦</h1>
+    <span class="pill" id="status"><span class="dot" id="statusDot"></span><span id="statusText">Belum tersambung</span></span>
+  </header>
+
+  <div class="grid">
+    <div class="main">
+      <div class="stage mirror" id="stage">
+        <canvas id="lv" width="1024" height="680" aria-label="Live view kamera"></canvas>
+        <div class="empty" id="empty">Live view muncul di sini setelah kamera tersambung.</div>
+        <span class="pill fps" id="fps" hidden>0 fps</span>
+        <div class="countdown" id="countdown"><span class="disp" id="countNum">3</span></div>
+        <div class="flash" id="flash"></div>
+      </div>
+
+      <div class="row">
+        <button class="shoot" id="shootBtn" disabled>Jepret</button>
+        <label class="opt"><input type="checkbox" id="useCountdown" checked> Hitung mundur 3-2-1</label>
+        <label class="opt"><input type="checkbox" id="mirror" checked> Cermin</label>
+        <label class="opt">Waktu fokus
+          <select id="afMs">
+            <option value="200">0,2 detik</option>
+            <option value="500" selected>0,5 detik</option>
+            <option value="1000">1 detik</option>
+          </select>
+        </label>
+      </div>
+      <div class="progress" id="progress"><div id="progressBar"></div></div>
+
+      <div class="card">
+        <h2 class="disp">Hasil foto</h2>
+        <p class="note" id="noShots">Belum ada foto. Foto dari tombol fisik kamera juga akan masuk ke sini.</p>
+        <div class="shots" id="shots"></div>
+      </div>
+    </div>
+
+    <div class="side">
+      <div class="card">
+        <h2 class="disp">Koneksi</h2>
+        <div class="row">
+          <button class="primary" id="connectBtn">Sambungkan kamera</button>
+          <button id="knownBtn" hidden></button>
+          <button id="reconnectBtn" disabled>Sambung ulang</button>
+          <button id="disconnectBtn" disabled>Putuskan</button>
+        </div>
+        <div class="row" style="margin-top: 12px">
+          <label class="opt"><input type="checkbox" id="lvToggle" checked> Live view</label>
+          <label class="opt"><input type="checkbox" id="watchPhysical" checked> Ambil foto dari tombol fisik</label>
+        </div>
+      </div>
+
+      <div class="card">
+        <h2 class="disp">Setelan ZV-E10</h2>
+        <p class="note" style="margin-bottom: 8px">Nama menu versi bahasa Inggris.</p>
+        <ol class="check">
+          <li>MENU → Network → Smartphone Connect → Smartphone Connection → <b>Off</b></li>
+          <li>MENU → Network → PC Remote Function → PC Remote → <b>On</b></li>
+          <li>PC Remote Cnct Method → <b>USB</b></li>
+          <li>Still Img. Save Dest. → <b>PC+Camera</b> (SD card terpasang)</li>
+          <li>File Format → <b>JPEG</b>, bukan RAW</li>
+          <li>Focus Mode → <b>MF</b> dulu untuk tes</li>
+          <li>Tutup aplikasi kamera lain di tablet dan tab demo web-gphoto2</li>
+        </ol>
+      </div>
+
+      <div class="card">
+        <div class="row" style="justify-content: space-between; margin-bottom: 10px">
+          <h2 class="disp" style="margin: 0">Log</h2>
+          <button id="copyLogBtn">Salin log</button>
+        </div>
+        <div class="log" id="log" role="log" aria-live="polite"></div>
+        <p class="note" style="margin-top: 10px">Kalau ada masalah, tekan "Salin log" lalu tempel ke chat.</p>
+      </div>
+    </div>
+  </div>
+</div>
+<div class="toast" id="toast"></div>
+<script type="module" src="./app.js"></script>
+</body>
+</html>
