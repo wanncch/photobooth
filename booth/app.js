@@ -43,7 +43,6 @@ const state = {
   shots: [], // { blob, name, thumbBmp, thumbUrl, mid }
   selected: [],
   filterId: 'asli',
-  remaining: 0,
   shooting: false,
   ending: false,
   finalBlob: null,
@@ -56,7 +55,10 @@ const lutCache = new Map();
 const camera = new BoothCamera({ log });
 camera.addEventListener('status', (e) => renderCamStatus(e.detail));
 camera.addEventListener('photo', (e) => {
-  if (state.screen === 'session' && !state.ending) addShot(e.detail.blob, e.detail.name);
+  if (state.screen === 'session' && !state.ending) {
+    startClock(); // foto dari tombol fisik kamera juga memulai waktu
+    addShot(e.detail.blob, e.detail.name);
+  }
 });
 function renderCamStatus({ state: st, text }) {
   for (const [dot, txt] of [['#camDot', '#camText'], ['#opCamDot', '#opCamText']]) {
@@ -123,7 +125,7 @@ enter.package = () => {
       ${p.badge ? `<span class="badge disp"></span>` : ''}
       <div class="row" style="gap: 20px"><span class="num disp">${Number(p.minutes)}</span>
         <div style="display: flex; flex-direction: column; gap: 10px"><b class="disp" style="font-size: 34px">menit</b><span class="pill" style="font-size: 20px; font-weight: 800" data-price></span></div></div>
-      <ul><li>Foto sepuasnya ${Number(p.minutes)} menit</li><li>${Number(p.prints)} lembar cetak 4R</li><li>Semua foto bisa diunduh</li></ul>
+      <ul><li>${Number(p.minutes)} menit foto + pilih filter</li><li>${Number(p.prints)} lembar cetak 4R</li><li>Semua foto bisa diunduh</li></ul>
       <span class="btn ${i === 1 ? 'lime' : ''} cta">Pilih ${Number(p.minutes)} menit</span>`;
     b.querySelector('[data-price]').textContent = p.price;
     if (p.badge) b.querySelector('.badge').textContent = p.badge;
@@ -214,10 +216,76 @@ enter.pay = () => {
 $('#skipPayBtn').addEventListener('click', () => go('session'));
 
 // ---------- 5. sesi foto ----------
-let timerInt = null;
+// Satu jam sesi: mulai saat jepretan pertama, terus jalan sampai layar edit selesai.
+// Saat sesi foto, jam berhenti kalau kamera terputus supaya pelanggan tidak rugi waktu.
+const clock = { left: 0, started: false, int: null, last: 0, warned: new Set(), up: false };
+function fmt(sec) {
+  const r = Math.max(0, Math.ceil(sec));
+  return `${String(Math.floor(r / 60)).padStart(2, '0')}:${String(r % 60).padStart(2, '0')}`;
+}
+function startClock() {
+  if (clock.started) return;
+  clock.started = true;
+  clock.last = performance.now();
+  renderClock();
+}
+function runClockLoop() {
+  clearInterval(clock.int);
+  clock.last = performance.now();
+  clock.int = setInterval(tickClock, 250);
+}
+function stopClockLoop() {
+  clearInterval(clock.int);
+  clock.int = null;
+}
+function tickClock() {
+  const now = performance.now();
+  const dt = (now - clock.last) / 1000;
+  clock.last = now;
+  const running = clock.started && !clock.up && (state.screen === 'edit' || (state.screen === 'session' && camera.ready));
+  if (running) clock.left -= dt;
+  renderClock();
+  if (running && clock.left <= 0) timeUp();
+}
+function renderClock() {
+  const t = fmt(clock.left);
+  const low = clock.started && clock.left <= 60;
+  $('#timerText').textContent = t;
+  $('#timerLabel').textContent = clock.started ? 'sisa waktu' : 'mulai saat jepret pertama';
+  $('#timer').classList.toggle('low', low);
+  $('#editTimer').textContent = t;
+  $('#editTimerPill').classList.toggle('low', low);
+  if (!clock.started) return;
+  const r = Math.ceil(clock.left);
+  if (r <= 120 && r > 60 && !clock.warned.has(120) && state.screen === 'session' && clock.left < state.pkg.minutes * 60 - 30) {
+    clock.warned.add(120);
+    toast('Sisa 2 menit. Sisakan waktu buat pilih foto & filter ya', 4000);
+  }
+  if (r <= 60 && !clock.warned.has(60)) {
+    clock.warned.add(60);
+    toast(state.screen === 'edit' ? '1 menit lagi! Foto otomatis dicetak saat waktu habis' : '1 menit lagi!', 3500);
+  }
+}
+async function timeUp() {
+  if (clock.up) return;
+  clock.up = true;
+  if (state.screen === 'session') {
+    toast('Waktu habis! Fotomu langsung diproses', 3500);
+    state.ending = true;
+    $('#shutterBtn').disabled = true;
+    await waitCameraIdle(); // tunggu foto terakhir selesai diunduh
+  }
+  if (!state.shots.length) {
+    toast('Waktu habis dan belum ada foto yang tersimpan', 5000);
+    resetSession();
+    return go('welcome');
+  }
+  toDone();
+}
+
 let wakeLock = null;
 enter.session = async () => {
-  state.remaining = state.pkg.minutes * 60;
+  if (!clock.started) clock.left = state.pkg.minutes * 60;
   state.ending = false;
   $('#live').classList.toggle('mirror', !!S.mirror);
   renderShotsRail();
@@ -228,31 +296,13 @@ enter.session = async () => {
   } catch {
     /* abaikan */
   }
-  let last = performance.now();
-  updateTimer();
-  timerInt = setInterval(() => {
-    const now = performance.now();
-    if (camera.ready && !state.ending) state.remaining -= (now - last) / 1000;
-    last = now;
-    updateTimer();
-    if (state.remaining <= 0 && !state.ending) endSession();
-  }, 250);
+  renderClock();
+  runClockLoop();
 };
 leave.session = () => {
-  clearInterval(timerInt);
   camera.stopLiveView();
   wakeLock?.release?.().catch(() => {});
 };
-let warnedMinute = false;
-function updateTimer() {
-  const r = Math.max(0, Math.ceil(state.remaining));
-  $('#timerText').textContent = `${String(Math.floor(r / 60)).padStart(2, '0')}:${String(r % 60).padStart(2, '0')}`;
-  $('#timer').classList.toggle('low', r <= 60);
-  if (r === 60 && !warnedMinute) {
-    warnedMinute = true;
-    toast('1 menit lagi!');
-  }
-}
 $('#shutterBtn').addEventListener('click', shootFlow);
 $('#endSessionBtn').addEventListener('click', () => endSession());
 $('#warnConnect').addEventListener('click', async () => {
@@ -265,6 +315,7 @@ $('#warnConnect').addEventListener('click', async () => {
 
 async function shootFlow() {
   if (state.shooting || !camera.ready || state.ending) return;
+  startClock(); // waktu paket mulai berjalan di tekanan shutter pertama
   state.shooting = true;
   $('#shutterBtn').disabled = true;
   try {
@@ -317,17 +368,19 @@ function renderShotsRail() {
     .map((s) => `<div class="pol"><img src="${s.thumbUrl}" alt=""></div>`)
     .join('');
 }
+async function waitCameraIdle() {
+  const end = performance.now() + 15000;
+  while ((state.shooting || camera.busy) && performance.now() < end) await sleep(100);
+}
 async function endSession() {
   if (state.ending) return;
   state.ending = true;
   $('#shutterBtn').disabled = true;
-  const end = performance.now() + 15000;
-  while ((state.shooting || camera.busy) && performance.now() < end) await sleep(100);
-  go('edit');
+  await waitCameraIdle();
+  if (state.screen === 'session' && !clock.up) go('edit');
 }
 
 // ---------- 6. pilih foto & filter ----------
-let editInt = null;
 async function lutFor(id) {
   if (id === 'asli') return null;
   if (lutCache.has(id)) return lutCache.get(id);
@@ -358,21 +411,10 @@ enter.edit = async () => {
   await renderFilters();
   renderShotsGrid();
   await renderEditPreview();
-  let left = Number(S.editSeconds) || 180;
-  const tick = () => {
-    $('#editTimer').textContent = `${String(Math.floor(left / 60)).padStart(2, '0')}:${String(left % 60).padStart(2, '0')}`;
-  };
-  tick();
-  editInt = setInterval(() => {
-    left--;
-    tick();
-    if (left <= 0) {
-      clearInterval(editInt);
-      toDone();
-    }
-  }, 1000);
+  startClock(); // kalau sesi diakhiri tanpa jepret sama sekali
+  renderClock();
+  if (!clock.int) runClockLoop();
 };
-leave.edit = () => clearInterval(editInt);
 
 async function renderFilters() {
   const box = $('#filters');
@@ -432,6 +474,7 @@ async function renderEditPreview() {
 }
 $('#toDoneBtn').addEventListener('click', toDone);
 function toDone() {
+  if (state.screen === 'done') return;
   // isi slot kosong dengan foto lain secara otomatis
   for (let i = 0; i < state.shots.length && state.selected.length < state.frame.photoCount; i++) {
     if (!state.selected.includes(i)) state.selected.push(i);
@@ -447,7 +490,10 @@ async function midBitmap(shot) {
   }
   return shot.mid;
 }
+let doneInt = null;
 enter.done = async () => {
+  stopClockLoop();
+  $('#doneTimerPill').style.visibility = 'hidden';
   $('#printCount').textContent = state.pkg.prints;
   for (const id of ['#printBtn', '#dlFramedBtn', '#dlZipBtn']) $(id).disabled = true;
   const lut = await lutFor(state.filterId);
@@ -459,7 +505,22 @@ enter.done = async () => {
   state.finalUrl = URL.createObjectURL(state.finalBlob);
   drawInto($('#finalPreview'), full, 480, 720);
   for (const id of ['#printBtn', '#dlFramedBtn', '#dlZipBtn']) $(id).disabled = false;
+  // foto siap: beri waktu singkat untuk cetak/unduh, lalu kembali ke awal
+  let left = Number(S.doneSeconds) || 120;
+  const pill = $('#doneTimerPill');
+  const show = () => ($('#doneTimer').textContent = fmt(left));
+  show();
+  pill.style.visibility = 'visible';
+  clearInterval(doneInt);
+  doneInt = setInterval(() => {
+    if (state.zipping) return; // tunggu ZIP selesai dibuat
+    left--;
+    show();
+    pill.classList.toggle('low', left <= 20);
+    if (left <= 0) finish();
+  }, 1000);
 };
+leave.done = () => clearInterval(doneInt);
 function stamp() {
   const d = new Date();
   const p = (n) => String(n).padStart(2, '0');
@@ -492,6 +553,7 @@ $('#dlZipBtn').addEventListener('click', async () => {
   const bar = $('#zipProgress');
   btn.disabled = true;
   bar.style.display = 'block';
+  state.zipping = true;
   try {
     const lut = await lutFor(state.filterId);
     const files = [{ name: `photobooth-${stamp()}-frame.jpg`, bytes: new Uint8Array(await state.finalBlob.arrayBuffer()) }];
@@ -509,15 +571,19 @@ $('#dlZipBtn').addEventListener('click', async () => {
     log('ZIP gagal: ' + e.message);
     toast('Gagal membuat ZIP: ' + e.message);
   } finally {
+    state.zipping = false;
     btn.disabled = false;
     setTimeout(() => (bar.style.display = 'none'), 1500);
   }
 });
-$('#finishBtn').addEventListener('click', () => {
+$('#finishBtn').addEventListener('click', finish);
+function finish() {
   resetSession();
   go('welcome');
-});
+}
 function resetSession() {
+  stopClockLoop();
+  Object.assign(clock, { left: 0, started: false, up: false, warned: new Set() });
   for (const s of state.shots) {
     URL.revokeObjectURL(s.thumbUrl);
     s.thumbBmp?.close?.();
@@ -527,8 +593,7 @@ function resetSession() {
   state.selected = [];
   state.filterId = 'asli';
   state.finalBlob = null;
-  warnedMinute = false;
-  $('#printArea').innerHTML = '';
+  state.zipping = false;
 }
 
 // ---------- panel operator ----------

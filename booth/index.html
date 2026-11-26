@@ -9,6 +9,18 @@
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,700..800&family=Plus+Jakarta+Sans:wght@500;600;700;800&family=Great+Vibes&family=Playfair+Display:wght@600;700&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="./style.css">
+<script>
+  // Tampilan dirancang untuk ruang 1200×750, lalu diskalakan supaya selalu pas satu layar di tablet apa pun.
+  (function () {
+    function fit() {
+      var s = Math.min(innerWidth / 1200, innerHeight / 750);
+      document.documentElement.style.zoom = Math.max(0.4, Math.min(1.6, s)).toFixed(3);
+    }
+    fit();
+    addEventListener('resize', fit);
+    addEventListener('orientationchange', function () { setTimeout(fit, 300); });
+  })();
+</script>
 </head>
 <body>
 
@@ -38,7 +50,7 @@
 <!-- 2. Paket -->
 <section class="screen" id="package">
   <div class="topbar"><div class="logo"><b class="disp" data-bind="boothName">PHOTOBOOTH</b></div><div class="steps" data-step="1"></div></div>
-  <div class="row"><h1 class="title disp">Mau foto berapa lama?</h1><span class="pill" style="background: var(--sun); transform: rotate(-3deg)">Timer jalan pas kamera nyala, bukan pas bayar</span></div>
+  <div class="row"><h1 class="title disp">Mau foto berapa lama?</h1><span class="pill" style="background: var(--sun); transform: rotate(-3deg)">Waktu mulai jalan pas jepretan pertama</span></div>
   <div class="packages" id="packages"></div>
   <div class="row"><button class="btn sm" data-go="welcome">← Kembali</button><span class="spacer"></span><span class="muted">Cetak tambahan bisa dibeli di akhir sesi.</span></div>
 </section>
@@ -83,7 +95,7 @@
 <section class="screen" id="session">
   <div class="live mirror" id="live">
     <canvas id="lvCanvas" width="1024" height="680"></canvas>
-    <div class="timer disp" id="timer"><b id="timerText">07:00</b><span style="font: 800 15px 'Plus Jakarta Sans'">sisa waktu</span></div>
+    <div class="timer disp" id="timer"><b id="timerText">07:00</b><span style="font: 800 15px 'Plus Jakarta Sans'" id="timerLabel">sisa waktu</span></div>
     <span class="pill shotcount disp" style="font-size: 20px"><span id="shotCount">0</span>&nbsp;foto</span>
     <div class="count disp" id="countEl">3</div>
     <div class="flash" id="flashEl"></div>
@@ -103,7 +115,7 @@
 <!-- 6. Pilih foto & filter -->
 <section class="screen" id="edit">
   <div class="topbar"><div class="logo"><b class="disp" data-bind="boothName">PHOTOBOOTH</b></div><div class="steps" data-step="5"></div></div>
-  <div class="row"><h1 class="title disp">Pilih foto &amp; filter</h1><span class="spacer"></span><span class="pill" style="background: var(--sun); font-size: 16px">Waktu edit&nbsp;<b class="disp" style="font-size: 22px" id="editTimer">03:00</b></span></div>
+  <div class="row"><h1 class="title disp">Pilih foto &amp; filter</h1><span class="spacer"></span><span class="pill timepill" id="editTimerPill">Sisa waktu&nbsp;<b class="disp" id="editTimer">03:00</b></span></div>
   <div class="edit">
     <div class="frame-preview"><canvas id="editPreview" width="400" height="600"></canvas></div>
     <div class="edit-right">
@@ -119,6 +131,7 @@
 <!-- 7. Selesai -->
 <section class="screen" id="done">
   <div class="topbar"><div class="logo"><b class="disp" data-bind="boothName">PHOTOBOOTH</b></div><div class="steps" data-step="6"></div></div>
+  <div class="row" style="justify-content: flex-end; margin-bottom: -8px"><span class="pill timepill" id="doneTimerPill" style="visibility: hidden">Kembali ke awal dalam&nbsp;<b class="disp" id="doneTimer">02:00</b></span></div>
   <div class="done">
     <div class="frame-preview"><canvas id="finalPreview" width="400" height="600"></canvas></div>
     <div class="done-right">
@@ -150,7 +163,7 @@
       <div class="two">
         <label class="field">Hitung mundur (detik)<input type="number" min="0" max="10" data-set="countdown"></label>
         <label class="field">Waktu fokus (ms)<input type="number" min="0" max="2000" step="100" data-set="afMs"></label>
-        <label class="field">Waktu edit (detik)<input type="number" min="30" max="900" step="10" data-set="editSeconds"></label>
+        <label class="field">Layar hasil (detik)<input type="number" min="30" max="900" step="10" data-set="doneSeconds"></label>
       </div>
       <label class="chk"><input type="checkbox" data-set="mirror"> Live view dicerminkan</label>
       <label class="chk"><input type="checkbox" data-set="fullscreen"> Layar penuh saat mulai</label>

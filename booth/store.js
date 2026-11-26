@@ -12,7 +12,7 @@ export const DEFAULTS = {
   countdown: 3,
   afMs: 500,
   mirror: true,
-  editSeconds: 180,
+  doneSeconds: 120,
   demoCamera: false,
   fullscreen: true,
   hiddenFrames: [],
