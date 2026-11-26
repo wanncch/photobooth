@@ -46,8 +46,8 @@ function fakeJpeg(size, seed = 7) {
 }
 
 class MockCamera {
-  constructor({ variant = 'v1', staleOnce = false, hangLiveViewOnce = false, maxIn = 16384, reportPending = true } = {}) {
-    Object.assign(this, { variant, staleOnce, hangLiveViewOnce, maxIn, reportPending });
+  constructor({ variant = 'v1', staleOnce = false, hangLiveViewOnce = false, maxIn = 16384, reportPending = true, cameraOnly = false } = {}) {
+    Object.assign(this, { variant, staleOnce, hangLiveViewOnce, maxIn, reportPending, cameraOnly });
     this.opened = false;
     this.session = false;
     this.pending = 0;
@@ -201,10 +201,13 @@ class MockCamera {
         if (params[0] === SONY.FULL_PRESS && val === 2) this.s2 = 2;
         if (params[0] === SONY.FULL_PRESS && val === 1 && this.s2 === 2) {
           this.s2 = 1;
-          setTimeout(() => {
-            this.pending++;
-            this.pushEvent(0xc201, [SONY.CAPTURE_HANDLE]);
-          }, 300);
+          setTimeout(() => this.pushEvent(0xc206, [0]), 80);
+          if (!this.cameraOnly) {
+            setTimeout(() => {
+              this.pending++;
+              this.pushEvent(0xc201, [SONY.CAPTURE_HANDLE]);
+            }, 300);
+          }
         }
         return this.ok(code, tid);
       }
@@ -343,6 +346,15 @@ await scenario('Pembacaan dibatasi 512 byte per transfer', { maxIn: 512 }, async
   mock.pending = 1;
   const res = await cam.downloadPending();
   check(res.bytes.length === mock.photo.length, 'foto utuh walau dibaca potongan kecil');
+});
+
+await scenario('Foto hanya disimpan di kamera (Camera Only)', { cameraOnly: true }, async ({ cam, logs }) => {
+  await cam.connect();
+  await cam.shoot({ afMs: 20 });
+  const ready = await cam.waitForImage({ timeout: 2000 });
+  check(ready === false, 'menyerah setelah batas waktu, tidak macet');
+  check(logs.some((l) => l.includes('EVENT 0xC206')), 'event 0xC206 (sudah memotret) diterima');
+  check(logs.some((l) => l.startsWith('0xD215 = 0x0000')), 'nilai 0xD215 tercatat di log');
 });
 
 console.log(failures ? `\n${failures} pemeriksaan GAGAL` : '\nSemua pemeriksaan lolos');

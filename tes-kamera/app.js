@@ -22,7 +22,7 @@ function log(msg) {
   const s = ((performance.now() - t0) / 1000).toFixed(1).padStart(6, ' ');
   const line = `[${s}s] ${msg}`;
   logLines.push(line);
-  if (logLines.length > 500) logLines.shift();
+  if (logLines.length > 1000) logLines.shift();
   el.log.textContent = logLines.join('\n');
   el.log.scrollTop = el.log.scrollHeight;
   console.log(line);
@@ -134,7 +134,7 @@ async function diagnose() {
     log(`Properti (${props.length}, format ${cam.propVariant}):`);
     const parts = props.map((p) => `${hex(p.code)}=${Array.isArray(p.value) ? '[' + p.value.length + ']' : typeof p.value === 'string' ? JSON.stringify(p.value) : hex(p.value)}${p.enabled ? '' : '(off)'}`);
     for (let k = 0; k < parts.length; k += 6) log('  ' + parts.slice(k, k + 6).join('  '));
-    log('Event "foto baru" diterima sejauh ini: ' + eventCount);
+    log(`Event "foto baru" (0xC201): ${eventCount} · event "sudah memotret" (0xC206): ${capturedCount} · live view belum siap: ${lvNotReady}x`);
     log('== DIAGNOSTIK selesai');
     toast('Diagnostik masuk ke log. Tekan Salin log.');
   } catch (e) {
@@ -238,8 +238,16 @@ async function recover(why) {
 
 // ---------- event kamera ----------
 let eventCount = 0;
+let capturedCount = 0;
+let lvNotReady = 0;
+const RC_ACCESS_DENIED = 0x200f;
 function onCameraEvent(ev) {
   const p = ev.params.map((x) => hex(x, 8)).join(' ');
+  if (ev.code === SONY.EV_CAPTURED) {
+    capturedCount++;
+    log('Event: kamera melapor sudah memotret (0xC206)');
+    return;
+  }
   if (ev.code === SONY.EV_OBJECT_ADDED) {
     eventCount++;
     log(`Event: foto baru di kamera (${p})`);
@@ -284,6 +292,13 @@ async function lvLoop() {
         misses = 0;
       } else {
         misses++;
+        // AccessDenied di live view artinya "frame baru belum ada": normal, cukup tunggu sebentar.
+        if (f.code === RC_ACCESS_DENIED) {
+          lvNotReady++;
+          lvInFrame = false;
+          await sleep(30);
+          continue;
+        }
         if (misses === 1 || misses % 20 === 0) log(`Live view belum siap (${rcName(f.code)})`);
         await sleep(150);
       }
@@ -345,12 +360,16 @@ async function shootFlow() {
     const tShot = performance.now();
     flash();
     const evBefore = eventCount;
+    const capBefore = capturedCount;
     await cam.shoot({ afMs: Number(el.afMs.value) });
     log(`Rana dilepas (${ms(tShot)})`);
     const ready = await cam.waitForImage({ timeout: 15000, wake: waitEvent, sawEvent: () => eventCount > evBefore });
     if (eventCount === evBefore) log('Tidak ada event "foto baru" (0xC201) dari kamera selama menunggu');
     if (!ready) {
-      throw new Error('Foto tidak datang dalam 15 detik. Cek: Still Img. Save Dest. = PC+Camera, fokus MF, format JPEG.');
+      if (capturedCount > capBefore) {
+        throw new Error('Kamera sudah memotret, tapi fotonya tidak dikirim ke tablet. Ubah Still Img. Save Dest. ke PC+Camera.');
+      }
+      throw new Error('Kamera tidak melapor sudah memotret. Cek mode foto (bukan video) dan Focus Mode = MF.');
     }
     log(`Foto siap di kamera (${ms(tShot)} setelah jepret)`);
     await downloadAll(tShot);

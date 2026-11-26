@@ -13,6 +13,7 @@ export const SONY = {
   EV_OBJECT_ADDED: 0xc201,
   EV_OBJECT_REMOVED: 0xc202,
   EV_PROPERTY_CHANGED: 0xc203,
+  EV_CAPTURED: 0xc206, // SDIE_CapturedEvent: kamera melapor sudah memotret
 };
 
 // Data properti 0x9209: u64 jumlah, lalu per properti:
