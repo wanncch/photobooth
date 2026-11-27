@@ -9,6 +9,7 @@ import { makeZip } from '../lib/zip.js';
 import { drawQr } from '../lib/qr.js';
 import { BoothServer, newGalleryCode, newOrderId, priceNumber, SIMULATOR_URL } from '../lib/server.js';
 import { UploadQueue } from './uploader.js';
+import { initAdmin } from './admin.js';
 
 const $ = (s) => document.querySelector(s);
 const $$ = (s) => [...document.querySelectorAll(s)];
@@ -121,8 +122,8 @@ $('#startBtn').addEventListener('click', () => {
   resetSession();
   go('package');
 });
-$('#gearBtn').addEventListener('click', () => go('operator'));
-$('#camPill').addEventListener('click', () => go('operator'));
+$('#gearBtn').addEventListener('click', () => go('adminPin'));
+$('#camPill').addEventListener('click', () => go('adminPin'));
 
 // ---------- 2. paket ----------
 enter.package = () => {
@@ -162,7 +163,8 @@ async function allFrameDefs({ includeHidden = false } = {}) {
   const uploads = await listAssets('frame').catch(() => []);
   const hidden = new Set(S.hiddenFrames || []);
   const builtins = BUILTIN_FRAMES.filter((f) => includeHidden || !hidden.has(f.id)).map((f) => ({ id: f.id, name: f.name, kind: 'builtin', cats: f.cats }));
-  return [...uploads.map((a) => ({ id: a.id, name: a.name, kind: 'upload', blob: a.blob, cats: ['upload'] })), ...builtins];
+  const ups = uploads.filter((a) => includeHidden || !hidden.has(a.id));
+  return [...ups.map((a) => ({ id: a.id, name: a.name, kind: 'upload', blob: a.blob, cats: ['upload'] })), ...builtins];
 }
 let frameCat = 'all';
 function drawInto(canvas, src, maxW, maxH) {
@@ -173,7 +175,7 @@ function drawInto(canvas, src, maxW, maxH) {
 }
 enter.frame = async () => {
   const defs = await allFrameDefs();
-  if (!defs.length) return toast('Semua frame disembunyikan. Aktifkan lagi di panel operator.');
+  if (!defs.length) return toast('Semua frame disembunyikan. Aktifkan lagi di panel admin.');
   if (!defs.find((d) => d.id === state.frameId)) state.frameId = defs[0].id;
   const cats = [...FRAME_CATEGORIES.filter((c) => c.id === 'all' || defs.some((d) => d.cats.includes(c.id)))];
   if (defs.some((d) => d.kind === 'upload')) cats.splice(1, 0, { id: 'upload', name: 'Unggahan' });
@@ -756,7 +758,8 @@ async function haldBlobToLut(blob) {
 }
 async function allFilters() {
   const ups = await listAssets('filter').catch(() => []);
-  return [...BUILTIN_FILTERS.map((f) => ({ id: f.id, name: f.name })), ...ups.map((a) => ({ id: a.id, name: a.name }))];
+  const hidden = new Set(S.hiddenFilters || []);
+  return [...BUILTIN_FILTERS.map((f) => ({ id: f.id, name: f.name })), ...ups.map((a) => ({ id: a.id, name: a.name }))].filter((f) => f.id === 'asli' || !hidden.has(f.id));
 }
 enter.edit = async () => {
   const need = state.frame.photoCount;
@@ -935,7 +938,7 @@ function renderUploadStatus() {
 }
 function renderUploadInfo() {
   const el = $('#opUploadInfo');
-  if (el) el.textContent = `Antrean unggah: ${uploads.pending} file`;
+  if (el) el.textContent = `${uploads.pending} file`;
 }
 window.addEventListener('beforeunload', (e) => {
   if (uploads.pending) {
@@ -1017,154 +1020,46 @@ function resetSession() {
   state.galleryCode = null;
 }
 
-// ---------- panel operator ----------
-enter.operator = async () => {
-  for (const el of $$('[data-set]')) {
-    const k = el.dataset.set;
-    if (el.type === 'checkbox') el.checked = !!S[k];
-    else el.value = S[k] ?? '';
-  }
-  for (const el of $$('[data-pkg]')) {
-    const [i, k] = el.dataset.pkg.split('.');
-    el.value = S.packages[Number(i)][k];
-  }
-  await renderAssets();
-  renderUploadInfo();
-  log('Panel operator dibuka');
-};
-leave.operator = () => {
-  frameCache.clear();
-  bindTexts();
-};
-$('#opClose').addEventListener('click', () => go('welcome'));
-for (const el of $$('[data-set]')) {
-  el.addEventListener('change', () => {
-    const k = el.dataset.set;
-    S[k] = el.type === 'checkbox' ? el.checked : el.type === 'number' ? Number(el.value) : el.value.trim();
-    saveSettings(S);
-  });
-}
-$('#opPing').addEventListener('click', async () => {
-  const out = $('#opPingResult');
-  out.textContent = 'Menghubungi server…';
-  try {
-    const r = await server.call('ping', {}, { timeout: 20000 });
-    out.textContent = `Tersambung ✓ · ${r.hasMidtransKey ? (r.sandbox ? 'Midtrans Sandbox' : 'Midtrans LIVE') : 'Server Key Midtrans belum diisi'}`;
-    log('Server OK. Folder Drive: ' + r.folderUrl);
-  } catch (e) {
-    out.textContent = 'Gagal: ' + e.message;
-  }
-});
-for (const el of $$('[data-pkg]')) {
-  el.addEventListener('change', () => {
-    const [i, k] = el.dataset.pkg.split('.');
-    S.packages[Number(i)][k] = el.type === 'number' ? Number(el.value) : el.value;
-    saveSettings(S);
-  });
-}
-$('#opConnect').addEventListener('click', async () => {
-  try {
-    S.demoCamera = false;
-    saveSettings(S);
-    await camera.pickAndConnect();
-  } catch (e) {
-    if (e.name !== 'NotFoundError') toast(e.message, 6000);
-  }
-});
-$('#opDemo').addEventListener('click', () => {
-  S.demoCamera = true;
-  saveSettings(S);
-  camera.useDemo();
-});
-$('#opDisconnect').addEventListener('click', () => {
-  S.demoCamera = false;
-  saveSettings(S);
-  camera.disconnect();
-});
-
-async function renderAssets() {
-  const frames = await listAssets('frame');
-  const fbox = $('#frameAssets');
-  fbox.innerHTML = frames.length ? '' : '<p class="muted" style="margin: 0">Belum ada frame unggahan.</p>';
-  for (const a of frames) {
-    const row = document.createElement('div');
-    row.className = 'asset';
-    const fr = await getFrame({ id: a.id, name: a.name, kind: 'upload', blob: a.blob });
-    row.innerHTML = `<span></span><b>${fr.photoCount} slot</b>`;
-    row.querySelector('span').textContent = a.name;
-    const del = Object.assign(document.createElement('button'), { className: 'btn sm', textContent: 'Hapus' });
-    del.onclick = async () => {
-      await deleteAsset(a.id);
-      renderAssets();
-    };
-    row.appendChild(del);
-    fbox.appendChild(row);
-  }
-  const tbox = $('#builtinToggles');
-  tbox.innerHTML = '';
-  for (const f of BUILTIN_FRAMES) {
-    const l = document.createElement('label');
-    const cb = Object.assign(document.createElement('input'), { type: 'checkbox', checked: !(S.hiddenFrames || []).includes(f.id) });
-    cb.addEventListener('change', () => {
-      const h = new Set(S.hiddenFrames || []);
-      cb.checked ? h.delete(f.id) : h.add(f.id);
-      S.hiddenFrames = [...h];
-      saveSettings(S);
-    });
-    l.append(cb, document.createTextNode(f.name));
-    tbox.appendChild(l);
-  }
-  const filters = await listAssets('filter');
-  const lbox = $('#filterAssets');
-  lbox.innerHTML = filters.length ? '' : '<p class="muted" style="margin: 0">Belum ada filter unggahan.</p>';
-  for (const a of filters) {
-    const row = document.createElement('div');
-    row.className = 'asset';
-    row.innerHTML = '<span></span>';
-    row.querySelector('span').textContent = a.name;
-    const del = Object.assign(document.createElement('button'), { className: 'btn sm', textContent: 'Hapus' });
-    del.onclick = async () => {
-      await deleteAsset(a.id);
-      lutCache.delete(a.id);
-      renderAssets();
-    };
-    row.appendChild(del);
-    lbox.appendChild(row);
-  }
-}
-$('#frameUpload').addEventListener('change', async (e) => {
-  for (const file of e.target.files) {
-    try {
+// ---------- panel admin (PIN) ----------
+initAdmin({
+  $,
+  $$,
+  S,
+  saveSettings,
+  go,
+  enter,
+  leave,
+  camera,
+  server,
+  log,
+  toast,
+  makeCanvas,
+  download,
+  renderUploadInfo,
+  rupiah,
+  bindTexts,
+  screen: () => state.screen,
+  logText: () => logLines.join('\n'),
+  assets: { list: (t) => listAssets(t).catch(() => []), remove: (id) => deleteAsset(id) },
+  frames: {
+    get: (def) => getFrame(def),
+    clearCache: () => frameCache.clear(),
+    drawThumb: (canvas, fr) => drawInto(canvas, composite(fr, [], null, { scale: 0.12 }), 140, 210),
+    async addUpload(file) {
       const fr = await prepareFrame({ id: 'tmp', name: file.name, kind: 'upload', blob: file }, frameTexts());
       if (!fr.photoCount) throw new Error('tidak ada area transparan untuk foto');
       await putAsset({ id: 'frame-' + Date.now() + Math.random().toString(16).slice(2, 6), type: 'frame', name: file.name.replace(/\.png$/i, ''), blob: file, created: Date.now() });
-      toast(`Frame "${file.name}" ditambahkan · ${fr.photoCount} slot foto`);
-    } catch (err) {
-      toast(`${file.name}: ${err.message}`, 6000);
-    }
-  }
-  e.target.value = '';
-  renderAssets();
-});
-$('#filterUpload').addEventListener('change', async (e) => {
-  for (const file of e.target.files) {
-    try {
+      return fr.photoCount;
+    },
+  },
+  filters: {
+    lut: (id) => lutFor(id),
+    forget: (id) => lutCache.delete(id),
+    async addUpload(file) {
       await haldBlobToLut(file);
       await putAsset({ id: 'filter-' + Date.now() + Math.random().toString(16).slice(2, 6), type: 'filter', name: file.name.replace(/\.(png|jpe?g)$/i, ''), blob: file, created: Date.now() });
-      toast(`Filter "${file.name}" ditambahkan`);
-    } catch (err) {
-      toast(`${file.name}: ${err.message}`, 6000);
-    }
-  }
-  e.target.value = '';
-  renderAssets();
-});
-$('#haldDl').addEventListener('click', async () => {
-  const h = identityHald(8);
-  const c = makeCanvas(h.width, h.height);
-  c.getContext('2d').putImageData(new ImageData(h.data, h.width, h.height), 0, 0);
-  const blob = await new Promise((r) => c.toBlob(r, 'image/png'));
-  download(blob, 'hald-identitas-512.png');
+    },
+  },
 });
 
 // ---------- mulai ----------

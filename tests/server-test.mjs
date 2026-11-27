@@ -53,6 +53,7 @@ function makeEnv({ props = {}, bound = true } = {}) {
         return { matchEntireCell() { return this; }, findNext() { const i = rows.findIndex((r) => r.includes(t)); return i < 0 ? null : { getRow: () => i + 1 }; } };
       },
       getRange(r, c) { return { getValue: () => rows[r - 1][c - 1], setValue: (v) => (rows[r - 1][c - 1] = v) }; },
+      getDataRange() { return { getValues: () => rows.map((r) => [...r]) }; },
     };
   }
   const midtrans = { orders: new Map(), fail: null };
@@ -64,16 +65,18 @@ function makeEnv({ props = {}, bound = true } = {}) {
       base64Encode: (s) => Buffer.from(s).toString('base64'),
       base64Decode: (s) => [...Buffer.from(s, 'base64')],
       newBlob: (bytes, mime, name) => ({ _bytes: bytes, _mime: mime, _name: name }),
+      formatDate: (d, tz, f) => new Date(d.getTime() + 7 * 3600e3).toISOString().slice(0, 10),
     },
     LockService: { getScriptLock: () => ({ waitLock() {}, releaseLock() {} }) },
     Logger: { log: () => {} },
+    Session: { getScriptTimeZone: () => 'Asia/Jakarta' },
     DriveApp: {
       Access: { ANYONE_WITH_LINK: 'ANYONE_WITH_LINK' }, Permission: { VIEW: 'VIEW' },
       createFolder(n) { const f = mkFolder(n, null); rootFolders.push(f); return f; },
       getFolderById(id) { const f = items.get(id); if (!f) throw new Error('not found'); return f; },
     },
     SpreadsheetApp: {
-      getActiveSpreadsheet: () => (bound ? { getSheetByName: (n) => sheets.get(n) || null, insertSheet: (n) => { const s = mkSheet(n); sheets.set(n, s); return s; } } : null),
+      getActiveSpreadsheet: () => (bound ? { getUrl: () => 'https://docs.google.com/spreadsheets/d/SHEET', getSheetByName: (n) => sheets.get(n) || null, insertSheet: (n) => { const s = mkSheet(n); sheets.set(n, s); return s; } } : null),
     },
     ScriptApp: {
       _triggers: [],
@@ -161,6 +164,21 @@ const ok = (name) => console.log(`  ✓ ${name}`, ++n);
   assert.equal(e.post({ ...k, action: 'cancel', orderId: 'PB-batal-0001' }).status, 'cancel');
   assert.equal(e.sheets.get('Transaksi').rows[2][4], 'cancel');
   ok('QRIS: buat tagihan, cek status, batal, catat di Sheet');
+
+  // statistik hari ini: hanya yang lunas & mode yang sama
+  e.post({ ...k, action: 'charge', orderId: 'PB-lunas-0002', amount: 50000 });
+  e.midtrans.orders.set('PB-lunas-0002', 'settlement');
+  e.post({ ...k, action: 'status', orderId: 'PB-lunas-0002' });
+  const kemarin = e.sheets.get('Transaksi').rows;
+  kemarin.push([new Date(Date.now() - 2 * 86400e3), 'PB-lama', 'x', 99999, 'settlement', 'Sandbox', new Date()]);
+  const st = e.post({ ...k, action: 'stats' });
+  assert.equal(st.ok, true, st.error);
+  assert.equal(st.paidCount, 2);
+  assert.equal(st.paidSum, 85000);
+  assert.equal(st.sheetUrl, 'https://docs.google.com/spreadsheets/d/SHEET');
+  assert.match(e.post({ key: 'salah', action: 'stats' }).error, /Kode booth salah/);
+  assert.equal(e.post({ ...k, action: 'ping' }).sheetUrl, 'https://docs.google.com/spreadsheets/d/SHEET');
+  ok('statistik transaksi lunas hari ini');
 
   const live = makeEnv({ props: { KODE_BOOTH: 'k', MIDTRANS_SERVER_KEY: 'Mid-server-xyz' } });
   live.post({ key: 'k', action: 'charge', orderId: 'PB-live-0001', amount: 1000 });

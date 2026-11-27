@@ -51,7 +51,10 @@ function route_(req) {
       return listGallery_(req.code); // publik: cukup tahu kode sesi yang acak
     case 'ping':
       requireKey_(req);
-      return { sandbox: isSandbox_(), hasMidtransKey: !!prop_('MIDTRANS_SERVER_KEY'), folderUrl: rootFolder_().getUrl() };
+      return { sandbox: isSandbox_(), hasMidtransKey: !!prop_('MIDTRANS_SERVER_KEY'), folderUrl: rootFolder_().getUrl(), sheetUrl: sheetUrl_() };
+    case 'stats':
+      requireKey_(req);
+      return stats_();
     case 'charge':
       requireKey_(req);
       return charge_(req);
@@ -333,6 +336,34 @@ function logSession_(code, meta, url) {
   var sh = sheet_('Sesi', ['Waktu', 'Kode galeri', 'Order ID', 'Paket', 'Jumlah file', 'Folder']);
   if (!sh) return;
   sh.appendRow([new Date(), code, meta.orderId, meta.pkg, meta.total, url]);
+}
+
+function sheetUrl_() {
+  try {
+    var ss = SpreadsheetApp.getActiveSpreadsheet();
+    return ss ? ss.getUrl() : '';
+  } catch (err) {
+    return '';
+  }
+}
+
+/** Ringkasan hari ini untuk panel admin: jumlah dan total transaksi lunas (mode yang sedang dipakai). */
+function stats_() {
+  var sh = txSheet_();
+  var out = { paidCount: 0, paidSum: 0, sandbox: isSandbox_(), sheetUrl: sheetUrl_(), folderUrl: rootFolder_().getUrl() };
+  if (!sh) return out;
+  var tz = Session.getScriptTimeZone();
+  var today = Utilities.formatDate(new Date(), tz, 'yyyy-MM-dd');
+  var mode = isSandbox_() ? 'Sandbox' : 'Live';
+  var rows = sh.getDataRange().getValues();
+  for (var i = 1; i < rows.length; i++) {
+    var r = rows[i];
+    if (!(r[0] instanceof Date) || Utilities.formatDate(r[0], tz, 'yyyy-MM-dd') !== today) continue;
+    if (r[5] !== mode || (r[4] !== 'settlement' && r[4] !== 'capture')) continue;
+    out.paidCount++;
+    out.paidSum += Number(r[3]) || 0;
+  }
+  return out;
 }
 
 // ---------------------------------------------------------------- setup

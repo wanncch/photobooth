@@ -20,6 +20,10 @@ export const DEFAULTS = {
   serverUrl: '',
   serverKey: '',
   payMode: 'test',
+  hiddenFilters: [],
+  autoLock: true,
+  pinHash: '',
+  pinSalt: '',
 };
 
 export function loadSettings() {

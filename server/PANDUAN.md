@@ -44,7 +44,7 @@ Klik **Save script properties**.
 3. Klik **Deploy**, lalu salin **Web app URL** (berakhiran `/exec`).
 
 ## 6. Sambungkan tablet
-1. Di booth, buka **Panel operator → Server & pembayaran**.
+1. Di booth, buka **Panel admin → Server & QRIS**.
 2. Tempel URL server, isi **Kode booth**, lalu pilih **Pembayaran: QRIS Midtrans**.
 3. Isi **Harga (Rp)** setiap paket dengan angka, misalnya `35000`.
 4. Tekan **Tes koneksi**. Hasilnya harus: `Tersambung ✓ · Midtrans Sandbox`.

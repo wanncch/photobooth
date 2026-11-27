@@ -6,7 +6,7 @@ Aplikasi photobooth self-service berbasis web yang mengontrol kamera mirrorless 
 
 | Folder | Isi |
 | --- | --- |
-| `booth/` | Aplikasi booth (Tahap 1): sambut, paket, frame, bayar (mode uji), sesi foto berwaktu, pilih foto & filter, cetak & unduh, panel operator. Sesi foto: jepret manual atau Timer otomatis (hitung mundur 5 detik berulang), maksimal 6 foto per putaran (bisa diatur), hapus satu foto dengan tombol Batalkan, Ulangi dari awal, pop up Ulangi semua/Lanjut saat jatah penuh, dan tombol Foto lagi dari layar edit. Waktu paket mulai di jepretan pertama dan mencakup sesi foto + edit; layar hasil tampil 2 menit lalu kembali ke awal. Tampilan diskalakan otomatis supaya pas satu layar |
+| `booth/` | Aplikasi booth (Tahap 1): sambut, paket, frame, bayar (mode uji), sesi foto berwaktu, pilih foto & filter, cetak & unduh, panel admin berpassword (PIN 6 angka). Sesi foto: jepret manual atau Timer otomatis (hitung mundur 5 detik berulang), maksimal 6 foto per putaran (bisa diatur), hapus satu foto dengan tombol Batalkan, Ulangi dari awal, pop up Ulangi semua/Lanjut saat jatah penuh, dan tombol Foto lagi dari layar edit. Waktu paket mulai di jepretan pertama dan mencakup sesi foto + edit; layar hasil tampil 2 menit lalu kembali ke awal. Tampilan diskalakan otomatis supaya pas satu layar |
 | `tes-kamera/` | Halaman uji koneksi kamera dengan log lengkap |
 | `lib/ptp.js` | Komunikasi PTP lewat WebUSB: antrean perintah, batas waktu, buang paket nyasar, reset |
 | `lib/sony.js` | Perintah Sony PC Remote: handshake, tombol rana, foto menunggu (0xD215), tujuan simpan (0xD222), live view |
@@ -19,19 +19,19 @@ Aplikasi photobooth self-service berbasis web yang mengontrol kamera mirrorless 
 | `lib/server.js`, `booth/uploader.js` | Penghubung ke server dan antrean unggah foto di latar belakang |
 | `server/Code.gs` | Server Google Apps Script (Tahap 2): QRIS Midtrans, simpan foto di Google Drive, hapus otomatis 3 hari, catatan transaksi di Google Sheet. Cara pasang: [`server/PANDUAN.md`](server/PANDUAN.md) |
 | `g/` | Halaman galeri pelanggan (dibuka lewat QR di layar hasil) |
-| `config.js` | URL server Apps Script (opsional, bisa juga diisi di panel operator) |
+| `config.js` | URL server Apps Script (opsional, bisa juga diisi di panel admin) |
 | `tests/` | Uji otomatis: kamera tiruan, filter, frame, ZIP, server Apps Script (dengan layanan Google & Midtrans tiruan) |
 
 ## Booth
 
-Buka `booth/` di Chrome tablet. Panel operator ada di tombol gerigi kecil di layar sambut:
+Buka `booth/` di Chrome tablet. Panel admin ada di tombol gerigi kecil di layar sambut dan dilindungi PIN 6 angka (dibuat saat pertama dibuka; lupa PIN: ketuk ikon gembok 5 kali lalu masukkan Kode booth). Isinya: paket & sesi, frame, filter, kamera (live view, tes jepret, aperture/shutter/ISO/WB/fokus/ukuran foto lewat USB, diagnostik), server & QRIS, keamanan. Di sana kamu bisa:
 sambungkan kamera USB atau pakai kamera demo, atur paket (menit, harga, jumlah cetak), unggah frame PNG dari Canva,
 dan unggah filter HALD dari Lightroom (unduh HALD identitas → pasang preset di Lightroom → ekspor PNG ukuran asli → unggah).
 Pengaturan dan aset tersimpan di browser tablet.
 
 ### Tahap 2: QRIS + galeri online
 
-Setelah server dipasang ([panduan](server/PANDUAN.md)) dan diisi di panel operator:
+Setelah server dipasang ([panduan](server/PANDUAN.md)) dan diisi di panel admin:
 - **Bayar:** tablet membuat tagihan QRIS lewat server, lalu mengecek status tiap 3 detik. QR berlaku 10 menit. Kalau pelanggan kembali atau QR kedaluwarsa, tagihan dibatalkan. Mode Sandbox memakai simulator Midtrans.
 - **Galeri:** di layar hasil muncul QR. Foto berframe dan semua foto satuan (sudah difilter) diunggah ke folder Google Drive per sesi di latar belakang. Kalau internet putus, unggahan dicoba ulang otomatis.
 - **Hapus otomatis:** server menghapus folder sesi yang umurnya lebih dari 3 hari (dicek tiap jam).

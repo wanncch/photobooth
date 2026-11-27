@@ -3,6 +3,7 @@
 
 import { PtpDevice, TimeoutError, sleep } from '../lib/ptp.js';
 import { SonyCamera, SONY, isPending } from '../lib/sony.js';
+import { describeSettings, settingDef, demoProps, describeProp } from '../lib/camera-settings.js';
 
 const RC_ACCESS_DENIED = 0x200f;
 
@@ -150,6 +151,76 @@ export class BoothCamera extends EventTarget {
     } finally {
       this.recovering = false;
     }
+  }
+
+  // ---------- setelan kamera (panel admin) ----------
+  async readSettings() {
+    if (this.mode === 'demo') {
+      this._demoProps = this._demoProps || demoProps();
+      return describeSettings(this._demoProps);
+    }
+    if (this.mode !== 'usb' || !this.ready || !this.cam) return [];
+    return describeSettings(await this.cam.readProps());
+  }
+
+  /** Daftar semua properti mentah, untuk Diagnostik. */
+  async rawPropsText() {
+    const list = this.mode === 'demo' ? [...(this._demoProps || demoProps()).values()] : this.mode === 'usb' && this.cam ? await this.cam.dumpProps() : [];
+    return list.map(describeProp).join('\n');
+  }
+
+  /**
+   * Pasang nilai setelan. Coba langsung (SetControlDeviceA); kalau kamera tidak mau,
+   * geser selangkah demi selangkah (SetControlDeviceB) sambil membaca ulang nilainya.
+   */
+  async changeSetting(key, target) {
+    const def = settingDef(key);
+    if (!def) throw new Error('Setelan tidak dikenal');
+    if (this.mode === 'demo') {
+      const p = (this._demoProps = this._demoProps || demoProps()).get(def.code);
+      if (p) p.value = target;
+      this.log(`Demo: ${def.label} → ${def.fmt(target)}`);
+      return;
+    }
+    if (!this.ready || !this.cam) throw new Error('Kamera belum siap');
+    if (this.busy) throw new Error('Kamera sedang memotret, coba lagi sebentar');
+    const read = async () => (await this.cam.readProps()).get(def.code);
+    let p = await read();
+    if (!p) throw new Error('Kamera tidak punya setelan ini');
+    if (p.value === target) return;
+    this.log(`${def.label}: ${def.fmt(p.value)} → ${def.fmt(target)}`);
+    await this.cam.setProp(def.code, target, p.type);
+    for (let i = 0; i < 4; i++) {
+      await sleep(150);
+      p = await read();
+      if (p.value === target) return;
+    }
+    if (!def.order) throw new Error('Kamera menolak perubahan ini');
+    let up = def.order(target) > def.order(p.value);
+    let flipped = false;
+    let stuck = 0;
+    for (let i = 0; i < 40; i++) {
+      const before = p.value;
+      await this.cam.stepProp(def.code, up);
+      for (let k = 0; k < 5; k++) {
+        await sleep(120);
+        p = await read();
+        if (p.value !== before) break;
+      }
+      if (p.value === target) return;
+      if (p.value === before) {
+        if (++stuck >= 2) throw new Error('Kamera tidak mengizinkan perubahan ini di mode sekarang');
+        continue;
+      }
+      stuck = 0;
+      const away = Math.abs(def.order(target) - def.order(p.value)) > Math.abs(def.order(target) - def.order(before));
+      if (away) {
+        if (flipped) throw new Error('Nilai itu tidak bisa dipasang');
+        up = !up;
+        flipped = true;
+      }
+    }
+    throw new Error('Nilai itu tidak tercapai');
   }
 
   // ---------- live view ----------

@@ -44,7 +44,7 @@
     </div>
   </div>
   <div class="marquee disp" aria-hidden="true"><span>SENYUM ✦</span><span>KLIK ✦</span><span>CETAK ✦</span><span>SENYUM ✦</span><span>KLIK ✦</span><span>CETAK ✦</span><span>SENYUM ✦</span><span>KLIK ✦</span><span>CETAK ✦</span><span>SENYUM ✦</span></div>
-  <button class="gear" id="gearBtn" aria-label="Panel operator"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#16131F" stroke-width="2" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg></button>
+  <button class="gear" id="gearBtn" aria-label="Panel admin"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#16131F" stroke-width="2" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg></button>
 </section>
 
 <!-- 2. Paket -->
@@ -86,7 +86,7 @@
       <div class="paystate" id="payTest">
         <span class="pill disp" style="background: var(--ink); color: #fff; letter-spacing: .18em; font-size: 20px">QRIS</span>
         <b class="disp" style="font-size: 34px">Mode uji</b>
-        <p style="margin: 0; font-size: 19px; font-weight: 600; max-width: 460px; line-height: 1.5">Pembayaran QRIS belum diaktifkan di panel operator. Tekan tombol di bawah untuk langsung mulai sesi foto.</p>
+        <p style="margin: 0; font-size: 19px; font-weight: 600; max-width: 460px; line-height: 1.5">Pembayaran QRIS belum diaktifkan di panel admin. Tekan tombol di bawah untuk langsung mulai sesi foto.</p>
         <button class="btn lime" id="skipPayBtn">Mulai sesi foto →</button>
       </div>
       <div class="paystate" id="payQris" hidden>
@@ -197,58 +197,138 @@
   </div>
 </section>
 
-<!-- Panel operator -->
-<section class="screen" id="operator">
-  <div class="topbar"><h1 class="title disp" style="font-size: 40px">Panel operator</h1><button class="btn sm lime" id="opClose">Tutup</button></div>
-  <div class="op-grid">
-    <div class="card op-card">
-      <h2 class="disp">Kamera</h2>
-      <span class="pill" style="align-self: flex-start"><span class="dot" id="opCamDot"></span><span id="opCamText">-</span></span>
-      <div class="row">
-        <button class="btn sm lime" id="opConnect">Sambungkan kamera USB</button>
-        <button class="btn sm" id="opDemo">Pakai kamera demo</button>
-        <button class="btn sm" id="opDisconnect">Putuskan</button>
-      </div>
-      <div class="two">
-        <label class="field">Hitung mundur (detik)<input type="number" min="0" max="10" data-set="countdown"></label>
-        <label class="field">Waktu fokus (ms)<input type="number" min="0" max="2000" step="100" data-set="afMs"></label>
-        <label class="field">Layar hasil (detik)<input type="number" min="30" max="900" step="10" data-set="doneSeconds"></label>
-      </div>
-      <label class="chk"><input type="checkbox" data-set="mirror"> Live view dicerminkan</label>
-      <label class="chk"><input type="checkbox" data-set="fullscreen"> Layar penuh saat mulai</label>
-      <div class="log" id="opLog"></div>
-    </div>
-    <div class="card op-card">
-      <h2 class="disp">Server &amp; pembayaran</h2>
-      <label class="field">URL server (Google Apps Script)<input data-set="serverUrl" placeholder="https://script.google.com/macros/s/…/exec" autocomplete="off" spellcheck="false"></label>
-      <label class="field">Kode booth (sama dengan KODE_BOOTH di server)<input data-set="serverKey" autocomplete="off" spellcheck="false"></label>
-      <label class="field">Pembayaran<select data-set="payMode"><option value="test">Mode uji (tanpa bayar)</option><option value="qris">QRIS Midtrans</option></select></label>
-      <div class="row"><button class="btn sm lime" id="opPing">Tes koneksi</button><span class="muted" id="opPingResult" style="flex: 1; min-width: 0"></span></div>
-      <span class="muted" id="opUploadInfo">Antrean unggah: 0 file</span>
-    </div>
-    <div class="card op-card">
-      <h2 class="disp">Booth &amp; paket</h2>
-      <label class="field">Nama booth (tampil di frame)<input data-set="boothName"></label>
-      <label class="field">Nama acara (opsional)<input data-set="eventName" placeholder="mis. Wedding Bahren &amp; Yenti"></label>
-      <label class="field">Foto per putaran (lalu muncul pilihan Ulangi/Lanjut)<input type="number" min="1" max="12" data-set="maxShots"></label>
-      <div class="two"><label class="field">Paket A (menit)<input type="number" data-pkg="0.minutes"></label><label class="field">Harga (Rp)<input data-pkg="0.price" inputmode="numeric"></label><label class="field">Cetak<input type="number" data-pkg="0.prints"></label></div>
-      <div class="two"><label class="field">Paket B (menit)<input type="number" data-pkg="1.minutes"></label><label class="field">Harga (Rp)<input data-pkg="1.price" inputmode="numeric"></label><label class="field">Cetak<input type="number" data-pkg="1.prints"></label></div>
-    </div>
-    <div class="card op-card">
-      <h2 class="disp">Frame dari Canva</h2>
-      <p class="muted" style="margin: 0">PNG berlatar transparan, misalnya 1200×1800 px. Area foto dibiarkan transparan dan slotnya terdeteksi otomatis.</p>
-      <label class="btn sm" style="align-self: flex-start">+ Unggah PNG<input type="file" accept="image/png" id="frameUpload" hidden multiple></label>
-      <div id="frameAssets"></div>
-      <b style="margin-top: 8px">Frame bawaan yang ditampilkan ke pelanggan</b>
-      <div id="builtinToggles" class="toggles"></div>
-    </div>
-    <div class="card op-card">
-      <h2 class="disp">Filter dari Lightroom</h2>
-      <p class="muted" style="margin: 0">1. Unduh gambar HALD. 2. Buka di Lightroom, pasang presetmu. 3. Ekspor PNG ukuran asli, lalu unggah di sini.</p>
-      <div class="row"><button class="btn sm" id="haldDl">Unduh HALD</button><label class="btn sm">+ Unggah HALD<input type="file" accept="image/png,image/jpeg" id="filterUpload" hidden multiple></label></div>
-      <div id="filterAssets"></div>
+<!-- Panel admin: PIN -->
+<section class="screen" id="adminPin">
+  <button class="btn sm pinback" data-go="welcome">← Kembali</button>
+  <div class="pincard">
+    <button class="pinlock" id="pinLock" aria-label="Kunci"><svg width="30" height="30" viewBox="0 0 24 24" fill="none" stroke="#16131F" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 11h12v9H6z M8.5 11V8a3.5 3.5 0 0 1 7 0v3"/></svg></button>
+    <div class="pinhead"><h1 class="disp" id="pinTitle">Panel admin</h1><span id="pinSub">Masukkan PIN 6 angka</span></div>
+    <div class="pindots" id="pinDots" aria-live="polite"></div>
+    <span class="pinerr" id="pinErr"></span>
+    <div class="keypad" id="keypad"></div>
+    <div class="pinreset" id="pinReset" hidden>
+      <label class="field">Kode booth (dari server)<input type="password" id="resetCode" autocomplete="off"></label>
+      <div class="row"><button class="btn sm" id="resetCancel">Batal</button><button class="btn sm lime" id="resetGo">Reset PIN</button></div>
+      <span class="muted" id="resetMsg" style="font-size: 14px"></span>
     </div>
   </div>
+</section>
+
+<!-- Panel admin -->
+<section class="screen" id="admin">
+  <nav class="adside" aria-label="Menu admin">
+    <div class="adlogo"><svg width="26" height="26" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 0C13 7 17 11 24 12C17 13 13 17 12 24C11 17 7 13 0 12C7 11 11 7 12 0Z" fill="#FF5CA8"/></svg><span><b class="disp" data-bind="boothName">PHOTOBOOTH</b><small>Panel admin</small></span></div>
+      <button class="navbtn" data-tab="paket"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12V4h8l10 10-8 8z M7.5 7.5h.01"/></svg>Paket &amp; sesi</button>
+      <button class="navbtn" data-tab="frame"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 4h16v16H4z M8 8h8v8H8z"/></svg>Frame</button>
+      <button class="navbtn" data-tab="filter"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3a9 9 0 1 0 0 18a9 9 0 0 0 0-18z M12 3v18"/></svg>Filter</button>
+      <button class="navbtn" data-tab="kamera"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 8h3l2-3h6l2 3h3v11H4z M12 16.5a3.5 3.5 0 1 0 0-7a3.5 3.5 0 0 0 0 7z"/></svg>Kamera</button>
+      <button class="navbtn" data-tab="server"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 4h6v6H4z M14 4h6v6h-6z M4 14h6v6H4z M14 14h2v2h-2z M18 18h2v2h-2z"/></svg>Server &amp; QRIS</button>
+      <button class="navbtn" data-tab="keamanan"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 11h12v9H6z M8.5 11V8a3.5 3.5 0 0 1 7 0v3"/></svg>Keamanan</button>
+    <button class="btn pink lockbtn" id="adLock"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#16131F" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 11h12v9H6z M8.5 11V8a3.5 3.5 0 0 1 7 0v3"/></svg>Kunci &amp; keluar</button>
+  </nav>
+  <main class="admain">
+    <div class="adhead">
+      <div><h1 class="disp" id="adTitle">Paket &amp; sesi</h1><span id="adSub"></span></div>
+      <div class="adstatus"><span class="pill"><span class="dot" id="opCamDot"></span><span id="opCamText">-</span></span><span class="pill" id="adPayPill">Mode uji</span></div>
+    </div>
+
+    <div class="tab" data-tab="paket">
+      <div class="grid2">
+        <section class="acard"><h2 class="disp">Paket A</h2><div class="grid2 tight">
+          <label class="field">Durasi (menit)<input type="number" min="1" data-pkg="0.minutes" inputmode="numeric"></label>
+          <label class="field">Harga (Rp)<input data-pkg="0.price" inputmode="numeric"></label>
+          <label class="field">Jumlah cetak<input type="number" min="0" data-pkg="0.prints" inputmode="numeric"></label>
+          <label class="field">Label (opsional)<input data-pkg="0.badge"></label></div></section>
+        <section class="acard hot"><h2 class="disp">Paket B</h2><div class="grid2 tight">
+          <label class="field">Durasi (menit)<input type="number" min="1" data-pkg="1.minutes" inputmode="numeric"></label>
+          <label class="field">Harga (Rp)<input data-pkg="1.price" inputmode="numeric"></label>
+          <label class="field">Jumlah cetak<input type="number" min="0" data-pkg="1.prints" inputmode="numeric"></label>
+          <label class="field">Label (opsional)<input data-pkg="1.badge"></label></div></section>
+      </div>
+      <div class="grid2">
+        <section class="acard"><h2 class="disp">Aturan sesi</h2>
+          <div class="stepper" data-step="maxShots" data-min="1" data-max="12" data-inc="1" data-unit="" data-label="Foto per putaran" data-note="Lewat dari ini muncul pop up Ulangi/Lanjut"></div>
+          <div class="stepper" data-step="countdown" data-min="0" data-max="10" data-inc="1" data-unit=" dtk" data-label="Hitung mundur" data-note="Jepret biasa dan timer otomatis"></div>
+          <div class="stepper" data-step="doneSeconds" data-min="30" data-max="600" data-inc="10" data-unit=" dtk" data-label="Layar hasil" data-note="Lalu kembali ke layar awal"></div>
+        </section>
+        <section class="acard"><h2 class="disp">Teks di frame</h2><span class="asub">Muncul di bawah foto berframe</span>
+          <label class="field">Nama booth<input data-set="boothName"></label>
+          <label class="field">Nama acara (opsional)<input data-set="eventName" placeholder="mis. Nikah Rina &amp; Bayu"></label>
+        </section>
+      </div>
+    </div>
+
+    <div class="tab" data-tab="frame">
+      <div class="dropcard"><div><b class="disp">Tambah frame dari Canva</b><span>PNG 1200×1800 px, area foto dibiarkan transparan. Slot foto terdeteksi otomatis.</span></div>
+        <label class="btn lime">+ Unggah PNG<input type="file" accept="image/png" id="frameUpload" hidden multiple></label></div>
+      <div class="framegrid" id="frameGrid"></div>
+    </div>
+
+    <div class="tab" data-tab="filter">
+      <div class="filterwrap">
+        <section class="acard" style="width: 360px; flex-shrink: 0; align-self: flex-start"><h2 class="disp">Tambah dari Lightroom</h2>
+          <div class="hstep"><span>1</span><div><b>Unduh gambar HALD</b><small>Gambar kotak-kotak warna 512×512</small></div></div>
+          <div class="hstep"><span>2</span><div><b>Pasang preset di Lightroom</b><small>Matikan vignette, grain, dan efek non-warna</small></div></div>
+          <div class="hstep"><span>3</span><div><b>Ekspor ukuran asli, lalu unggah</b><small>JPG kualitas 100 atau PNG</small></div></div>
+          <div class="row"><button class="btn sm" id="haldDl">Unduh HALD</button><label class="btn sm lime">+ Unggah HALD<input type="file" accept="image/png,image/jpeg" id="filterUpload" hidden multiple></label></div>
+        </section>
+        <div class="filterlist" id="filterList"></div>
+      </div>
+    </div>
+
+    <div class="tab" data-tab="kamera">
+      <div class="camwrap">
+        <div class="camleft">
+          <section class="acard"><h2 class="disp">Pratinjau</h2><span class="asub">Berubah langsung saat setelan diganti</span>
+            <div class="adlv"><canvas id="adminLv" width="640" height="426"></canvas><img id="adminShot" alt="Hasil tes jepret" hidden><span class="pill adlvtag" id="adminLvTag">LIVE</span></div>
+            <div class="row"><button class="btn sm lime" id="opConnect">Sambungkan USB</button><button class="btn sm" id="opDisconnect">Putuskan</button><button class="btn sm" id="opDemo">Demo</button><button class="btn sm" id="opTestShot">Tes jepret</button></div>
+          </section>
+          <section class="acard"><h2 class="disp">Booth</h2>
+            <div class="stepper" data-step="afMs" data-min="0" data-max="2000" data-inc="100" data-unit=" ms" data-label="Waktu fokus" data-note="Jeda setengah tekan sebelum jepret"></div>
+            <div class="toggle" data-toggle="mirror" data-label="Live view dicerminkan" data-note="Seperti bercermin"></div>
+            <div class="toggle" data-toggle="fullscreen" data-label="Layar penuh saat mulai" data-note="Sembunyikan bilah browser"></div>
+          </section>
+        </div>
+        <section class="acard camright"><h2 class="disp">Setelan kamera</h2><span class="asub">Hanya setelan yang diizinkan mode kamera yang bisa diubah</span>
+          <div id="camSettings"></div>
+          <div class="row"><button class="btn sm" id="camReload">Baca ulang</button><button class="btn sm" id="camDiag">Diagnostik (salin)</button></div>
+        </section>
+      </div>
+      <section class="acard"><div class="row"><h2 class="disp" style="flex: 1">Log teknis</h2><button class="btn sm" id="copyLog">Salin log</button></div><div class="log" id="opLog"></div></section>
+    </div>
+
+    <div class="tab" data-tab="server">
+      <div class="srvwrap">
+        <section class="acard" style="flex: 1.3"><h2 class="disp">Sambungan</h2>
+          <label class="field">URL server (Web app)<input data-set="serverUrl" placeholder="https://script.google.com/macros/s/…/exec" autocomplete="off" spellcheck="false"></label>
+          <label class="field">Kode booth (sama dengan KODE_BOOTH di server)<input type="password" data-set="serverKey" autocomplete="off" spellcheck="false"></label>
+          <div class="field">Pembayaran<div class="seg" id="paySeg"><button data-pay="test">Mode uji</button><button data-pay="qris">QRIS Midtrans</button></div></div>
+          <div class="row"><button class="btn sm lime" id="opPing">Tes koneksi</button><span class="muted" id="opPingResult" style="flex: 1; min-width: 0"></span></div>
+        </section>
+        <section class="acard" style="flex: 1"><h2 class="disp">Status hari ini</h2>
+          <div class="kv"><span>Transaksi lunas</span><b id="statPaid">–</b></div>
+          <div class="kv"><span>Antrean unggah</span><b id="opUploadInfo">0 file</b></div>
+          <div class="kv"><span>Galeri dihapus otomatis</span><b>setelah 3 hari</b></div>
+          <div class="row"><a class="btn sm" id="openSheet" target="_blank" rel="noopener" hidden>Buka Google Sheet</a><a class="btn sm" id="openDrive" target="_blank" rel="noopener" hidden>Buka folder Drive</a></div>
+        </section>
+      </div>
+    </div>
+
+    <div class="tab" data-tab="keamanan">
+      <div class="grid2" style="align-items: start">
+        <section class="acard"><h2 class="disp">Ganti PIN</h2>
+          <label class="field">PIN sekarang<input type="password" inputmode="numeric" maxlength="6" id="pinOld" autocomplete="off"></label>
+          <label class="field">PIN baru (6 angka)<input type="password" inputmode="numeric" maxlength="6" id="pinNew" autocomplete="off"></label>
+          <label class="field">Ulangi PIN baru<input type="password" inputmode="numeric" maxlength="6" id="pinNew2" autocomplete="off"></label>
+          <div class="row"><button class="btn sm lime" id="pinSave">Simpan PIN</button><span class="muted" id="pinSaveMsg"></span></div>
+        </section>
+        <div style="display: flex; flex-direction: column; gap: 20px">
+          <section class="acard"><h2 class="disp">Kunci otomatis</h2><div class="toggle" data-toggle="autoLock" data-label="Kunci setelah 2 menit tidak disentuh" data-note="Panel kembali ke layar sambut"></div></section>
+          <section class="acard"><h2 class="disp">Lupa PIN?</h2><span class="asub" style="line-height: 1.5">Di layar PIN, ketuk ikon gembok 5 kali untuk reset. PIN baru bisa dibuat setelah memasukkan Kode booth dari server.</span></section>
+        </div>
+      </div>
+    </div>
+  </main>
 </section>
 
 <div id="printArea"></div>
