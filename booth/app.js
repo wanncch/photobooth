@@ -51,6 +51,7 @@ const state = {
   selected: [],
   filterId: 'asli',
   shooting: false,
+  auto: false,
   ending: false,
   finalBlob: null,
   finalUrl: null,
@@ -60,6 +61,7 @@ const lutCache = new Map();
 
 // ---------- kamera ----------
 const camera = new BoothCamera({ log });
+window.booth = { state, camera, settings: S }; // untuk cek lewat konsol
 camera.addEventListener('status', (e) => renderCamStatus(e.detail));
 camera.addEventListener('photo', (e) => {
   if (state.screen === 'session' && !state.ending) {
@@ -73,7 +75,8 @@ function renderCamStatus({ state: st, text }) {
     $(txt).textContent = st === 'ok' ? `Kamera siap · ${text}` : text;
   }
   $('#camWarn').style.display = state.screen === 'session' && st !== 'ok' ? 'flex' : 'none';
-  $('#shutterBtn').disabled = st !== 'ok' || state.shooting;
+  if (st !== 'ok') stopAuto();
+  renderSessionControls();
 }
 async function autoConnect() {
   if (S.demoCamera) return camera.useDemo();
@@ -409,6 +412,8 @@ async function timeUp() {
   const fromSession = state.screen === 'session';
   if (fromSession) {
     toast('Waktu habis! Fotomu langsung diproses', 3500);
+    stopAuto();
+    hideOverlays();
     state.ending = true;
     $('#shutterBtn').disabled = true;
     await waitCameraIdle(); // tunggu foto terakhir selesai diunduh
@@ -431,6 +436,9 @@ let wakeLock = null;
 enter.session = async () => {
   if (!clock.started) clock.left = state.pkg.minutes * 60;
   state.ending = false;
+  state.auto = false;
+  hideOverlays();
+  hideFail();
   $('#live').classList.toggle('mirror', !!S.mirror);
   renderShotsRail();
   renderCamStatus({ state: camera.state, text: camera.statusText || '' });
@@ -444,10 +452,14 @@ enter.session = async () => {
   runClockLoop();
 };
 leave.session = () => {
+  stopAuto();
+  cd.cancel?.();
+  commitUndo();
+  hideOverlays();
   camera.stopLiveView();
   wakeLock?.release?.().catch(() => {});
 };
-$('#shutterBtn').addEventListener('click', shootFlow);
+$('#shutterBtn').addEventListener('click', () => shootFlow());
 $('#endSessionBtn').addEventListener('click', () => endSession());
 $('#warnConnect').addEventListener('click', async () => {
   try {
@@ -456,33 +468,211 @@ $('#warnConnect').addEventListener('click', async () => {
     if (e.name !== 'NotFoundError') toast(e.message);
   }
 });
+$('#autoBtn').addEventListener('click', toggleAuto);
 
-async function shootFlow() {
-  if (state.shooting || !camera.ready || state.ending) return;
+/** Batas foto per putaran (minimal sebanyak slot frame yang dipilih). */
+const maxShots = () => Math.max(Number(S.maxShots) || 6, state.frame?.photoCount || 1);
+const countdownSec = () => Math.max(0, Number(S.countdown) || 0);
+const cd = { cancel: null };
+
+/** Hitung mundur yang bisa dibatalkan. Hasil: true kalau selesai, false kalau dibatalkan. */
+function countdown(n, label) {
+  return new Promise((resolve) => {
+    const wrap = $('#countWrap');
+    $('#countLabel').textContent = label;
+    let i = n;
+    let timer = null;
+    const finish = (ok) => {
+      clearTimeout(timer);
+      cd.cancel = null;
+      wrap.hidden = true;
+      resolve(ok);
+    };
+    cd.cancel = () => finish(false);
+    const step = () => {
+      if (i <= 0) return finish(true);
+      $('#countEl').textContent = i;
+      wrap.hidden = false;
+      i--;
+      timer = setTimeout(step, 1000);
+    };
+    step();
+  });
+}
+
+/** Satu jepretan: hitung mundur → jepret → tambah ke daftar. Hasil: true kalau foto masuk. */
+async function shootFlow({ auto = false } = {}) {
+  if (state.shooting || !camera.ready || state.ending) return false;
+  if (state.shots.length >= maxShots()) {
+    showSix();
+    return false;
+  }
   startClock(); // waktu paket mulai berjalan di tekanan shutter pertama
   state.shooting = true;
-  $('#shutterBtn').disabled = true;
+  hideFail();
+  renderSessionControls();
   try {
-    const n = Number(S.countdown) || 0;
-    const el = $('#countEl');
-    for (let i = n; i > 0; i--) {
-      el.textContent = i;
-      el.style.display = 'flex';
-      await sleep(1000);
-    }
-    el.style.display = 'none';
+    const label = auto ? `Foto otomatis ke-${state.shots.length + 1} dari ${maxShots()}` : 'Siap-siap pose!';
+    if (!(await countdown(countdownSec(), label))) return false;
+    if (state.screen !== 'session' || state.ending) return false;
     flash();
     const shot = await camera.shoot({ afMs: Number(S.afMs) || 0 });
     await addShot(shot.blob, shot.name);
+    return true;
   } catch (e) {
     log('Jepret gagal: ' + e.message);
-    toast('Jepret gagal, coba lagi ya');
+    showFail(e);
+    return false;
   } finally {
-    $('#countEl').style.display = 'none';
     state.shooting = false;
-    $('#shutterBtn').disabled = !camera.ready;
+    renderSessionControls();
   }
 }
+
+// ---- timer otomatis: hitung mundur 5 → jepret → ulang, sampai batas foto ----
+async function toggleAuto() {
+  if (state.auto) return stopAuto();
+  if (state.shots.length >= maxShots()) return showSix();
+  if (!camera.ready || state.ending) return;
+  state.auto = true;
+  renderSessionControls();
+  log('Timer otomatis nyala');
+  while (state.auto && state.screen === 'session' && !state.ending && state.shots.length < maxShots()) {
+    if (state.shooting) {
+      await sleep(200);
+      continue;
+    }
+    await shootFlow({ auto: true });
+    if (!camera.ready) break;
+    if (state.auto) await sleep(600); // jeda singkat sebelum hitung mundur berikutnya
+  }
+  state.auto = false;
+  renderSessionControls();
+}
+function stopAuto() {
+  if (!state.auto) return;
+  state.auto = false;
+  cd.cancel?.(); // hentikan hitung mundur yang sedang jalan (foto belum dijepret)
+  log('Timer otomatis mati');
+  renderSessionControls();
+}
+function renderSessionControls() {
+  const n = state.shots.length;
+  const max = maxShots();
+  const ab = $('#autoBtn');
+  ab.setAttribute('aria-pressed', String(!!state.auto));
+  ab.disabled = !camera.ready && !state.auto;
+  $('#autoSub').textContent = state.auto ? `Nyala · tiap ${countdownSec()} detik` : 'Mati';
+  $('#shutterBtn').disabled = !camera.ready || state.shooting || !!state.auto || state.ending;
+  $('#shutterHint').textContent = state.auto
+    ? `Jepret sendiri tiap ${countdownSec()} detik sampai ${max} foto. Matikan kapan aja.`
+    : `Ketuk tombol pink buat jepret 1 foto${countdownSec() ? ` (hitung mundur ${countdownSec()})` : ''}`;
+  $('#retakeBtn').disabled = !n || state.shooting;
+  $('#slots').classList.toggle('busy', state.shooting || !!state.auto);
+  $('#endSessionBtn').disabled = !n || state.ending;
+}
+
+// ---- jepretan gagal ----
+let failT = null;
+function showFail(e) {
+  const late = /tidak datang|Timeout|waktu/i.test(e.message);
+  $('#failMsg').textContent = late
+    ? 'Kamera belum dapat fokus atau belum siap. Tombol udah bisa dipencet lagi, fotonya nggak dihitung.'
+    : 'Ada gangguan sebentar. Tombol udah bisa dipencet lagi, fotonya nggak dihitung.';
+  $('#failBox').hidden = false;
+  clearTimeout(failT);
+  failT = setTimeout(hideFail, 6000);
+}
+function hideFail() {
+  clearTimeout(failT);
+  $('#failBox').hidden = true;
+}
+
+// ---- hapus satu foto (bisa dibatalkan 4 detik) ----
+const undo = { item: null, timer: null };
+function deleteShot(i) {
+  if (state.shooting || state.auto) return toast('Tunggu jepretan selesai, atau matikan timer otomatis dulu');
+  commitUndo();
+  const [shot] = state.shots.splice(i, 1);
+  state.selected = state.selected.filter((x) => x !== i).map((x) => (x > i ? x - 1 : x));
+  undo.item = { shot, i };
+  $('#undoText').textContent = `Foto ${i + 1} dihapus`;
+  $('#undoBox').hidden = false;
+  undo.timer = setTimeout(commitUndo, 4000);
+  log(`Foto ${i + 1} dihapus`);
+  renderShotsRail();
+}
+function commitUndo() {
+  clearTimeout(undo.timer);
+  $('#undoBox').hidden = true;
+  if (undo.item) freeShot(undo.item.shot);
+  undo.item = null;
+}
+$('#undoBtn').addEventListener('click', () => {
+  clearTimeout(undo.timer);
+  $('#undoBox').hidden = true;
+  const it = undo.item;
+  undo.item = null;
+  if (!it) return;
+  if (state.shots.length >= maxShots()) {
+    freeShot(it.shot);
+    return toast('Jatah foto sudah penuh');
+  }
+  state.shots.splice(it.i, 0, it.shot);
+  state.selected = state.selected.map((x) => (x >= it.i ? x + 1 : x));
+  renderShotsRail();
+});
+function freeShot(s) {
+  URL.revokeObjectURL(s.thumbUrl);
+  s.thumbBmp?.close?.();
+  s.mid?.close?.();
+}
+
+// ---- ulangi dari awal ----
+function clearShots() {
+  commitUndo();
+  for (const sh of state.shots) freeShot(sh);
+  state.shots = [];
+  state.selected = [];
+  renderShotsRail();
+}
+$('#retakeBtn').addEventListener('click', () => {
+  stopAuto();
+  $('#confirmText').textContent = `${state.shots.length} foto akan dihapus. Sisa waktu tetap jalan, jadi langsung pose lagi ya.`;
+  $('#confirmOverlay').hidden = false;
+});
+$('#confirmNo').addEventListener('click', () => ($('#confirmOverlay').hidden = true));
+$('#confirmYes').addEventListener('click', () => {
+  $('#confirmOverlay').hidden = true;
+  clearShots();
+  log('Sesi diulang dari awal');
+});
+
+// ---- pop up saat jatah foto penuh ----
+function showSix() {
+  if (state.screen !== 'session' || state.ending) return;
+  stopAuto();
+  const max = maxShots();
+  $('#sixTitle').textContent = `${max} foto udah lengkap!`;
+  $('#sixText').textContent = clock.started ? `Sisa waktu masih ${fmt(clock.left)}. Kalau ada yang kurang sreg, ulang aja.` : 'Kalau ada yang kurang sreg, ulang aja.';
+  $('#sixThumbs').innerHTML = '';
+  $('#sixThumbs').style.gridTemplateColumns = `repeat(${Math.min(max, 6)}, minmax(0, 1fr))`;
+  for (const sh of state.shots) $('#sixThumbs').appendChild(Object.assign(document.createElement('img'), { src: sh.thumbUrl, alt: '' }));
+  $('#sixOverlay').hidden = false;
+}
+const hideOverlays = () => ($('#sixOverlay').hidden = $('#confirmOverlay').hidden = true);
+$('#sixRetake').addEventListener('click', () => {
+  hideOverlays();
+  clearShots();
+  log('Sesi diulang dari awal');
+});
+$('#sixNext').addEventListener('click', () => {
+  hideOverlays();
+  endSession();
+});
+$('#sixClose').addEventListener('click', hideOverlays);
+$('#backToSessionBtn').addEventListener('click', () => go('session'));
+
 function flash() {
   const f = $('#flashEl');
   f.style.transition = 'none';
@@ -493,6 +683,11 @@ function flash() {
   });
 }
 async function addShot(blob, name) {
+  if (state.shots.length >= maxShots()) {
+    log(`Foto ${name} diabaikan: jatah ${maxShots()} foto sudah penuh`);
+    toast(`Sudah ${maxShots()} foto. Hapus dulu kalau mau ganti.`);
+    return;
+  }
   try {
     const thumbBmp = await createImageBitmap(blob, { resizeWidth: 480, resizeQuality: 'medium' });
     const c = makeCanvas(thumbBmp.width, thumbBmp.height);
@@ -500,17 +695,32 @@ async function addShot(blob, name) {
     const thumbUrl = URL.createObjectURL(await canvasToBlob(c, 0.8));
     state.shots.push({ blob, name, thumbBmp, thumbUrl, mid: null });
     renderShotsRail();
+    if (state.shots.length >= maxShots()) setTimeout(showSix, 600);
   } catch (e) {
     log('Foto tidak bisa dibaca: ' + e.message);
   }
 }
 function renderShotsRail() {
-  $('#shotCount').textContent = state.shots.length;
-  $('#rail').innerHTML = state.shots
-    .slice(-3)
-    .reverse()
-    .map((s) => `<div class="pol"><img src="${s.thumbUrl}" alt=""></div>`)
-    .join('');
+  const max = maxShots();
+  $('#shotCount').textContent = `${state.shots.length}/${max}`;
+  $('#maxNote').textContent = `maks. ${max}`;
+  const box = $('#slots');
+  box.innerHTML = '';
+  for (let i = 0; i < max; i++) {
+    const sh = state.shots[i];
+    const el = document.createElement('div');
+    if (sh) {
+      el.className = 'slot full';
+      el.innerHTML = `<img alt=""><span class="num">${i + 1}</span><button class="del" aria-label="Hapus foto ${i + 1}"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#16131F" stroke-width="3" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button>`;
+      el.querySelector('img').src = sh.thumbUrl;
+      el.querySelector('.del').addEventListener('click', () => deleteShot(i));
+    } else {
+      el.className = 'slot empty disp';
+      el.textContent = i + 1;
+    }
+    box.appendChild(el);
+  }
+  renderSessionControls();
 }
 async function waitCameraIdle() {
   const end = performance.now() + 15000;
@@ -518,8 +728,9 @@ async function waitCameraIdle() {
 }
 async function endSession() {
   if (state.ending) return;
+  stopAuto();
   state.ending = true;
-  $('#shutterBtn').disabled = true;
+  renderSessionControls();
   await waitCameraIdle();
   if (state.screen === 'session' && !clock.up) go('edit');
 }
@@ -549,7 +760,8 @@ async function allFilters() {
 }
 enter.edit = async () => {
   const need = state.frame.photoCount;
-  state.selected = state.shots.slice(0, need).map((_, i) => i);
+  const valid = state.selected.length === Math.min(need, state.shots.length) && state.selected.every((i) => i < state.shots.length);
+  if (!valid) state.selected = state.shots.slice(0, need).map((_, i) => i);
   $('#pickTitle').textContent = `Pilih ${need} foto`;
   if (!state.shots.length) toast('Belum ada foto di sesi ini');
   await renderFilters();
@@ -794,11 +1006,8 @@ function finish() {
 function resetSession() {
   stopClockLoop();
   Object.assign(clock, { left: 0, started: false, up: false, warned: new Set() });
-  for (const s of state.shots) {
-    URL.revokeObjectURL(s.thumbUrl);
-    s.thumbBmp?.close?.();
-    s.mid?.close?.();
-  }
+  commitUndo();
+  for (const s of state.shots) freeShot(s);
   state.shots = [];
   state.selected = [];
   state.filterId = 'asli';

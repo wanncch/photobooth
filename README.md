@@ -6,7 +6,7 @@ Aplikasi photobooth self-service berbasis web yang mengontrol kamera mirrorless 
 
 | Folder | Isi |
 | --- | --- |
-| `booth/` | Aplikasi booth (Tahap 1): sambut, paket, frame, bayar (mode uji), sesi foto berwaktu, pilih foto & filter, cetak & unduh, panel operator. Waktu paket mulai di jepretan pertama dan mencakup sesi foto + edit; layar hasil tampil 2 menit lalu kembali ke awal. Tampilan diskalakan otomatis supaya pas satu layar |
+| `booth/` | Aplikasi booth (Tahap 1): sambut, paket, frame, bayar (mode uji), sesi foto berwaktu, pilih foto & filter, cetak & unduh, panel operator. Sesi foto: jepret manual atau Timer otomatis (hitung mundur 5 detik berulang), maksimal 6 foto per putaran (bisa diatur), hapus satu foto dengan tombol Batalkan, Ulangi dari awal, pop up Ulangi semua/Lanjut saat jatah penuh, dan tombol Foto lagi dari layar edit. Waktu paket mulai di jepretan pertama dan mencakup sesi foto + edit; layar hasil tampil 2 menit lalu kembali ke awal. Tampilan diskalakan otomatis supaya pas satu layar |
 | `tes-kamera/` | Halaman uji koneksi kamera dengan log lengkap |
 | `lib/ptp.js` | Komunikasi PTP lewat WebUSB: antrean perintah, batas waktu, buang paket nyasar, reset |
 | `lib/sony.js` | Perintah Sony PC Remote: handshake, tombol rana, foto menunggu (0xD215), tujuan simpan (0xD222), live view |

@@ -9,7 +9,8 @@ export const DEFAULTS = {
     { id: 'p7', minutes: 7, price: 'Rp [harga]', prints: 1, badge: '' },
     { id: 'p10', minutes: 10, price: 'Rp [harga]', prints: 2, badge: 'Favorit grup' },
   ],
-  countdown: 3,
+  countdown: 5,
+  maxShots: 6,
   afMs: 500,
   mirror: true,
   doneSeconds: 120,
@@ -24,6 +25,11 @@ export const DEFAULTS = {
 export function loadSettings() {
   try {
     const s = JSON.parse(localStorage.getItem(KEY) || '{}');
+    // v2: hitung mundur bawaan jadi 5 detik (dulu 3)
+    if (!s.v2) {
+      if (s.countdown === 3) s.countdown = 5;
+      s.v2 = true;
+    }
     return { ...DEFAULTS, ...s, packages: s.packages && s.packages.length === 2 ? s.packages : DEFAULTS.packages };
   } catch {
     return structuredClone(DEFAULTS);

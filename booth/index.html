@@ -106,26 +106,57 @@
   <div class="live mirror" id="live">
     <canvas id="lvCanvas" width="1024" height="680"></canvas>
     <div class="timer disp" id="timer"><b id="timerText">07:00</b><span style="font: 800 15px 'Plus Jakarta Sans'" id="timerLabel">sisa waktu</span></div>
-    <span class="pill shotcount disp" style="font-size: 20px"><span id="shotCount">0</span>&nbsp;foto</span>
-    <div class="count disp" id="countEl">3</div>
+    <span class="pill shotcount"><b class="disp" id="shotCount">0/6</b>&nbsp;foto</span>
+    <div class="undo" id="undoBox" hidden><span id="undoText">Foto dihapus</span><button class="btn sm lime" id="undoBtn">Batalkan</button></div>
+    <div class="failbox" id="failBox" hidden>
+      <span class="failicon" aria-hidden="true"><svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="#16131F" stroke-width="2.6" stroke-linecap="round"><path d="M12 7v6"/><path d="M12 17h.01"/></svg></span>
+      <span class="failtext"><b class="disp">Jepretan tadi gagal</b><span id="failMsg">Kamera belum dapat fokus. Tombol udah bisa dipencet lagi, fotonya nggak dihitung.</span></span>
+    </div>
+    <div class="count-wrap" id="countWrap" hidden><div class="count disp" id="countEl">5</div><span class="pill disp countlabel" id="countLabel">Siap-siap pose!</span></div>
     <div class="flash" id="flashEl"></div>
-    <div class="shutter-wrap">
-      <button class="shutter" id="shutterBtn" aria-label="Jepret"></button>
-      <span class="pill" style="color: var(--ink)" id="shutterHint">Ketuk buat jepret, atau pakai tombol kamera</span>
+    <div class="controls">
+      <button class="autobtn" id="autoBtn" aria-pressed="false">
+        <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="#16131F" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="13" r="8"/><path d="M12 9v4l2.5 2.5"/><path d="M9.5 2.5h5"/></svg>
+        <span class="autotext"><b>Timer otomatis</b><span id="autoSub">Mati</span></span>
+        <span class="switch"><i></i></span>
+      </button>
+      <button class="shutter" id="shutterBtn" aria-label="Jepret satu foto"></button>
+      <span class="hint" id="shutterHint">Ketuk tombol pink buat jepret 1 foto (hitung mundur 5)</span>
     </div>
     <div class="camwarn" id="camWarn"><span>Kamera belum tersambung.<br>Panggil operator ya.</span><button class="btn lime" id="warnConnect">Sambungkan kamera</button></div>
   </div>
   <div class="rail">
-    <b class="disp" style="font-size: 24px; color: var(--bg)">Hasil terakhir</b>
-    <div id="rail" style="display: flex; flex-direction: column; gap: 16px"></div>
-    <button class="btn sm" id="endSessionBtn" style="margin-top: auto; color: var(--ink)">Selesai lebih awal</button>
+    <div class="railhead"><b class="disp">Foto kamu</b><span id="maxNote">maks. 6</span></div>
+    <div class="slots" id="slots"></div>
+    <span class="railtip">Ketuk × buat hapus satu foto, lalu jepret lagi buat gantinya.</span>
+    <div class="railbtns">
+      <button class="btn sm" id="retakeBtn"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#16131F" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12a9 9 0 1 0 3-6.7"/><path d="M3 4v5h5"/></svg>Ulangi dari awal</button>
+      <button class="btn lime" id="endSessionBtn">Lanjut pilih foto →</button>
+    </div>
+  </div>
+  <div class="overlay" id="sixOverlay" hidden>
+    <div class="dialog" role="dialog" aria-modal="true" aria-labelledby="sixTitle">
+      <span class="staricon" aria-hidden="true"><svg width="34" height="34" viewBox="0 0 24 24"><path d="M12 1.5C13 8 16 11 22.5 12C16 13 13 16 12 22.5C11 16 8 13 1.5 12C8 11 11 8 12 1.5Z" fill="#16131F"/></svg></span>
+      <b class="disp dtitle" id="sixTitle">6 foto udah lengkap!</b>
+      <span class="dtext" id="sixText">Kalau ada yang kurang sreg, ulang aja.</span>
+      <div class="sixthumbs" id="sixThumbs"></div>
+      <div class="drow"><button class="btn" id="sixRetake">Ulangi semua</button><button class="btn lime" id="sixNext" style="flex: 1.3">Lanjut pilih foto →</button></div>
+      <button class="linkbtn" id="sixClose">Ganti beberapa foto aja</button>
+    </div>
+  </div>
+  <div class="overlay" id="confirmOverlay" hidden>
+    <div class="dialog left" role="dialog" aria-modal="true" aria-labelledby="confirmTitle" style="width: 560px">
+      <b class="disp dtitle" id="confirmTitle">Ulang dari awal?</b>
+      <span class="dtext" id="confirmText">Semua foto akan dihapus. Sisa waktu tetap jalan, jadi langsung pose lagi ya.</span>
+      <div class="drow"><button class="btn" id="confirmNo">Batal</button><button class="btn pink" id="confirmYes" style="flex: 1.4">Ya, hapus &amp; ulangi</button></div>
+    </div>
   </div>
 </section>
 
 <!-- 6. Pilih foto & filter -->
 <section class="screen" id="edit">
   <div class="topbar"><div class="logo"><b class="disp" data-bind="boothName">PHOTOBOOTH</b></div><div class="steps" data-step="5"></div></div>
-  <div class="row"><h1 class="title disp">Pilih foto &amp; filter</h1><span class="spacer"></span><span class="pill timepill" id="editTimerPill">Sisa waktu&nbsp;<b class="disp" id="editTimer">03:00</b></span></div>
+  <div class="row"><button class="btn sm" id="backToSessionBtn"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#16131F" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg>Foto lagi</button><h1 class="title disp">Pilih foto &amp; filter</h1><span class="spacer"></span><span class="pill timepill" id="editTimerPill">Sisa waktu&nbsp;<b class="disp" id="editTimer">03:00</b></span></div>
   <div class="edit">
     <div class="frame-preview"><canvas id="editPreview" width="400" height="600"></canvas></div>
     <div class="edit-right">
@@ -199,6 +230,7 @@
       <h2 class="disp">Booth &amp; paket</h2>
       <label class="field">Nama booth (tampil di frame)<input data-set="boothName"></label>
       <label class="field">Nama acara (opsional)<input data-set="eventName" placeholder="mis. Wedding Bahren &amp; Yenti"></label>
+      <label class="field">Foto per putaran (lalu muncul pilihan Ulangi/Lanjut)<input type="number" min="1" max="12" data-set="maxShots"></label>
       <div class="two"><label class="field">Paket A (menit)<input type="number" data-pkg="0.minutes"></label><label class="field">Harga (Rp)<input data-pkg="0.price" inputmode="numeric"></label><label class="field">Cetak<input type="number" data-pkg="0.prints"></label></div>
       <div class="two"><label class="field">Paket B (menit)<input type="number" data-pkg="1.minutes"></label><label class="field">Harga (Rp)<input data-pkg="1.price" inputmode="numeric"></label><label class="field">Cetak<input type="number" data-pkg="1.prints"></label></div>
     </div>

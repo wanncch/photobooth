@@ -236,7 +236,9 @@ export class BoothCamera extends EventTarget {
       }
       await this._pauseLv();
       await this.cam.shoot({ afMs });
-      const ok = await this.cam.waitForImage({ timeout: 15000 });
+      // Normalnya foto tiba ±2,5 dtk. Jangan buat pelanggan menunggu lama kalau jepretan gagal;
+      // foto yang telat tetap diambil oleh pemantau tombol fisik.
+      const ok = await this.cam.waitForImage({ timeout: 6000 });
       if (!ok) throw new Error('Foto tidak datang dari kamera');
       const res = await this.cam.downloadPending();
       this.log(`Foto ${res.info.filename} · ${(res.bytes.length / 1048576).toFixed(1)} MB · ${Math.round(res.ms)} ms`);
