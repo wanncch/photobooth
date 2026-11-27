@@ -4,6 +4,7 @@
   --pad: 30px;
 }
 * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+[hidden] { display: none !important; }
 html, body { margin: 0; height: 100%; overscroll-behavior: none; }
 body { background: var(--bg); color: var(--ink); font-family: 'Plus Jakarta Sans', system-ui, sans-serif; overflow: hidden; user-select: none; -webkit-user-select: none; touch-action: manipulation; }
 .disp { font-family: 'Bricolage Grotesque', 'Plus Jakarta Sans', sans-serif; font-weight: 800; letter-spacing: -0.03em; }
@@ -155,3 +156,23 @@ label.chk input { width: 22px; height: 22px; accent-color: var(--pink); }
 .timepill { background: var(--lime); font-size: 16px; }
 .timepill b { font-size: 22px; }
 .timepill.low { background: var(--sun); }
+.paystate { display: flex; flex-direction: column; align-items: center; gap: 12px; }
+.paystate[hidden] { display: none; }
+.qr-frame { position: relative; width: 270px; height: 270px; background: #fff; border: 3px solid var(--ink); border-radius: 22px; box-shadow: 6px 6px 0 var(--ink); padding: 10px; display: flex; align-items: center; justify-content: center; }
+.qr-frame canvas, .qr-frame img { width: 100%; height: 100%; image-rendering: pixelated; object-fit: contain; }
+.qr-frame.dim canvas, .qr-frame.dim img { opacity: .12; }
+.qr-msg { position: absolute; inset: 0; display: none; align-items: center; justify-content: center; text-align: center; padding: 24px; font-weight: 800; font-size: 19px; }
+.qr-frame.dim .qr-msg, .qr-frame.loading .qr-msg { display: flex; }
+.qr-frame.loading canvas, .qr-frame.loading img { opacity: 0; }
+.paystatus { font-size: 18px; font-weight: 700; max-width: 440px; }
+.paystatus.err { color: #B3261E; }
+.paystatus.okay { color: #13744A; font-size: 22px; }
+.sandbox { padding: 8px 12px; border: 2.5px dashed var(--ink); border-radius: 16px; background: #fff; font-size: 13px; font-weight: 600; max-width: 520px; display: flex; flex-wrap: wrap; justify-content: center; gap: 6px 10px; align-items: center; }
+.sandbox .btn { min-height: 40px; font-size: 14px; padding: 0 14px; }
+.done-cols { display: flex; gap: 28px; align-items: flex-start; }
+.qr-card { padding: 18px; display: flex; flex-direction: column; align-items: center; gap: 10px; text-align: center; width: 270px; }
+.qr-card[hidden] { display: none; }
+.qr-card b { font-size: 20px; }
+.qr-card canvas { width: 220px; height: 220px; image-rendering: pixelated; }
+.upstat { font-weight: 700; font-size: 15px; }
+.upstat.okay { color: #13744A; }

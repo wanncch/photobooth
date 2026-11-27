@@ -6,11 +6,18 @@ import { BUILTIN_FRAMES, FRAME_CATEGORIES } from '../lib/frames.js';
 import { BUILTIN_FILTERS, builtinLut, lutFromHald, identityHald, applyLut } from '../lib/filters.js';
 import { prepareFrame, composite, gradeToBlob, canvasToBlob, makeCanvas } from '../lib/compose.js';
 import { makeZip } from '../lib/zip.js';
+import { drawQr } from '../lib/qr.js';
+import { BoothServer, newGalleryCode, newOrderId, priceNumber, SIMULATOR_URL } from '../lib/server.js';
+import { UploadQueue } from './uploader.js';
 
 const $ = (s) => document.querySelector(s);
 const $$ = (s) => [...document.querySelectorAll(s)];
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const S = loadSettings();
+const server = new BoothServer(() => S);
+const rupiah = (n) => 'Rp ' + Number(n).toLocaleString('id-ID');
+/** Harga tampil: angka diformat Rupiah, teks lain apa adanya. */
+const priceLabel = (p) => (priceNumber(p) ? rupiah(priceNumber(p)) : String(p || ''));
 
 // ---------- log & toast ----------
 const logLines = [];
@@ -127,7 +134,7 @@ enter.package = () => {
         <div style="display: flex; flex-direction: column; gap: 10px"><b class="disp" style="font-size: 34px">menit</b><span class="pill" style="font-size: 20px; font-weight: 800" data-price></span></div></div>
       <ul><li>${Number(p.minutes)} menit foto + pilih filter</li><li>${Number(p.prints)} lembar cetak 4R</li><li>Semua foto bisa diunduh</li></ul>
       <span class="btn ${i === 1 ? 'lime' : ''} cta">Pilih ${Number(p.minutes)} menit</span>`;
-    b.querySelector('[data-price]').textContent = p.price;
+    b.querySelector('[data-price]').textContent = priceLabel(p.price);
     if (p.badge) b.querySelector('.badge').textContent = p.badge;
     b.addEventListener('click', () => {
       state.pkg = p;
@@ -206,14 +213,144 @@ async function showFramePreview() {
 }
 $('#toPayBtn').addEventListener('click', () => go('pay'));
 
-// ---------- 4. bayar (mode uji) ----------
-enter.pay = () => {
+// ---------- 4. bayar ----------
+// Mode QRIS: tagihan dibuat di server (Midtrans), tablet mengecek status tiap 3 detik.
+const PAY_MINUTES = 10;
+const pay = { orderId: null, poll: null, timer: null, deadline: 0, paid: false, qrUrl: '' };
+const useQris = () => S.payMode === 'qris' && server.ready;
+enter.pay = async () => {
   $('#sumPackage').textContent = `${state.pkg.minutes} menit`;
   $('#sumFrame').textContent = state.frame.name;
   $('#sumPrints').textContent = `${state.pkg.prints} lembar 4R`;
-  $('#sumPrice').textContent = state.pkg.price;
+  $('#sumPrice').textContent = priceLabel(state.pkg.price);
+  state.payment = null;
+  const qris = useQris();
+  $('#payTest').hidden = qris;
+  $('#payQris').hidden = !qris;
+  if (S.payMode === 'qris' && !server.ready) log('Mode QRIS dipilih tapi URL/kode server belum diisi: memakai mode uji');
+  if (qris) await startCharge();
+};
+leave.pay = () => {
+  const id = pay.orderId;
+  stopPay();
+  if (id && !pay.paid) server.call('cancel', { orderId: id }).catch(() => {});
+  pay.orderId = null;
 };
 $('#skipPayBtn').addEventListener('click', () => go('session'));
+$('#payRetryBtn').addEventListener('click', () => {
+  if (pay.orderId) server.call('cancel', { orderId: pay.orderId }).catch(() => {});
+  startCharge();
+});
+$('#paySimBtn').addEventListener('click', async () => {
+  try {
+    await navigator.clipboard.writeText(pay.qrUrl);
+    toast('Link QR tersalin. Tempel di simulator Midtrans.');
+  } catch {
+    toast(pay.qrUrl, 15000);
+  }
+  window.open(SIMULATOR_URL, '_blank');
+});
+function stopPay() {
+  clearTimeout(pay.poll);
+  clearInterval(pay.timer);
+  pay.poll = pay.timer = null;
+}
+function payStatus(text, cls = '') {
+  const el = $('#payStatus');
+  el.textContent = text;
+  el.className = 'paystatus ' + cls;
+}
+function qrFrameState(st, msg = '') {
+  const f = $('#payQrFrame');
+  f.classList.toggle('loading', st === 'loading');
+  f.classList.toggle('dim', st === 'dim');
+  $('#payQrMsg').textContent = msg;
+}
+async function startCharge() {
+  stopPay();
+  pay.paid = false;
+  pay.orderId = null;
+  $('#payRetryBtn').hidden = true;
+  $('#paySandbox').hidden = true;
+  $('#payQrImg').hidden = true;
+  $('#payQr').hidden = false;
+  $('#payTimer').textContent = `Berlaku ${PAY_MINUTES}:00`;
+  qrFrameState('loading', 'Membuat QR…');
+  payStatus('Sebentar ya, QR sedang dibuat');
+  const amount = priceNumber(state.pkg.price);
+  $('#payAmount').textContent = amount ? rupiah(amount) : '';
+  if (!amount) {
+    qrFrameState('dim', 'Harga belum diatur');
+    return payStatus('Harga paket belum diisi angka. Panggil operator ya.', 'err');
+  }
+  const orderId = newOrderId();
+  pay.orderId = orderId;
+  try {
+    const r = await server.call('charge', { orderId, amount, item: `Photobooth ${state.pkg.minutes} menit`, itemId: state.pkg.id });
+    if (state.screen !== 'pay' || pay.orderId !== orderId) return; // pelanggan sudah kembali
+    pay.qrUrl = r.qrUrl || '';
+    if (r.qrString) {
+      drawQr($('#payQr'), r.qrString, { px: 600 });
+    } else if (r.qrUrl) {
+      $('#payQr').hidden = true;
+      const img = $('#payQrImg');
+      img.src = r.qrUrl;
+      img.hidden = false;
+    } else throw new Error('Midtrans tidak mengirim QR');
+    qrFrameState('ok');
+    $('#paySandbox').hidden = !r.sandbox || !pay.qrUrl;
+    payStatus('Scan pakai aplikasi bank atau e-wallet apa pun');
+    log(`QRIS dibuat: ${orderId} ${rupiah(amount)}${r.sandbox ? ' (sandbox)' : ''}`);
+    pay.deadline = Date.now() + PAY_MINUTES * 60000;
+    pay.timer = setInterval(tickPay, 1000);
+    pay.poll = setTimeout(pollPay, 3000);
+  } catch (e) {
+    if (pay.orderId !== orderId) return;
+    log('Gagal membuat QRIS: ' + e.message);
+    qrFrameState('dim', 'QR gagal dibuat');
+    payStatus('Gagal membuat QR: ' + e.message, 'err');
+    $('#payRetryBtn').hidden = false;
+  }
+}
+function tickPay() {
+  const left = (pay.deadline - Date.now()) / 1000;
+  $('#payTimer').textContent = `Berlaku ${fmt(left)}`;
+  if (left <= 0) {
+    if (pay.orderId) server.call('cancel', { orderId: pay.orderId }).catch(() => {});
+    payExpired('Waktu bayar habis. Buat QR baru ya.');
+  }
+}
+async function pollPay() {
+  const id = pay.orderId;
+  if (state.screen !== 'pay' || !id || pay.paid) return;
+  try {
+    const r = await server.call('status', { orderId: id }, { timeout: 15000 });
+    if (id !== pay.orderId || pay.paid) return;
+    if (r.status === 'settlement' || r.status === 'capture') return payDone(id);
+    if (['expire', 'cancel', 'deny', 'failure'].includes(r.status)) return payExpired('QR sudah tidak berlaku. Buat QR baru ya.');
+  } catch (e) {
+    log('Cek status bayar gagal: ' + e.message);
+  }
+  if (id === pay.orderId && !pay.paid) pay.poll = setTimeout(pollPay, 3000);
+}
+function payExpired(msg) {
+  stopPay();
+  $('#payTimer').textContent = 'Kedaluwarsa';
+  qrFrameState('dim', 'Tidak berlaku');
+  payStatus(msg, 'err');
+  $('#payRetryBtn').hidden = false;
+}
+function payDone(orderId) {
+  pay.paid = true;
+  stopPay();
+  state.payment = { orderId, amount: priceNumber(state.pkg.price) };
+  log(`Pembayaran diterima: ${orderId}`);
+  qrFrameState('dim', '✓ Lunas');
+  payStatus('Pembayaran diterima! Siap-siap foto ya', 'okay');
+  setTimeout(() => {
+    if (state.screen === 'pay') go('session');
+  }, 1500);
+}
 
 // ---------- 5. sesi foto ----------
 // Satu jam sesi: mulai saat jepretan pertama, terus jalan sampai layar edit selesai.
@@ -512,6 +649,7 @@ enter.done = async () => {
   state.finalUrl = URL.createObjectURL(state.finalBlob);
   drawInto($('#finalPreview'), full, 480, 720);
   for (const id of ['#printBtn', '#dlFramedBtn', '#dlZipBtn']) $(id).disabled = false;
+  startGalleryUpload(lut);
   // foto siap: beri waktu singkat untuk cetak/unduh, lalu kembali ke awal
   let left = Number(S.doneSeconds) || 120;
   const pill = $('#doneTimerPill');
@@ -528,6 +666,71 @@ enter.done = async () => {
   }, 1000);
 };
 leave.done = () => clearInterval(doneInt);
+
+// ---------- unggah ke Google Drive + QR galeri ----------
+const uploads = new UploadQueue(server, log);
+uploads.addEventListener('progress', (e) => {
+  renderUploadInfo();
+  if (e.detail.code === state.galleryCode) renderUploadStatus();
+});
+function startGalleryUpload(lut) {
+  const card = $('#qrCard');
+  state.galleryCode = null;
+  if (!server.ready) {
+    card.hidden = true;
+    $('#doneNote').textContent = 'Cetak atau unduh langsung di tablet ini.';
+    return;
+  }
+  const code = newGalleryCode();
+  state.galleryCode = code;
+  const shots = state.shots.map((s) => ({ blob: s.blob, landscape: s.thumbBmp.width >= s.thumbBmp.height }));
+  const total = 1 + shots.length;
+  const meta = { booth: S.boothName || '', event: S.eventName || '', orderId: state.payment?.orderId || '', pkg: `${state.pkg.minutes} menit` };
+  uploads.add({ code, total, meta, name: '00-foto-berframe.jpg', blob: state.finalBlob });
+  shots.forEach((sh, i) =>
+    uploads.add({
+      code,
+      total,
+      meta,
+      name: `foto-${String(i + 1).padStart(2, '0')}.jpg`,
+      make: async () => {
+        const bmp = await createImageBitmap(sh.blob, sh.landscape ? { resizeWidth: 3000, resizeQuality: 'high' } : { resizeHeight: 3000, resizeQuality: 'high' });
+        try {
+          return await gradeToBlob(bmp, lut, { maxEdge: 3000 });
+        } finally {
+          bmp.close();
+        }
+      },
+    }),
+  );
+  drawQr($('#galleryQr'), server.galleryLink(code), { px: 480 });
+  card.hidden = false;
+  $('#doneNote').textContent = 'Scan QR untuk unduh semua foto di HP, atau cetak dan unduh di tablet ini.';
+  log(`Galeri ${code}: ${total} file masuk antrean unggah`);
+  renderUploadStatus();
+}
+function renderUploadStatus() {
+  const el = $('#uploadStatus');
+  const p = uploads.progress(state.galleryCode);
+  const total = p.done + p.left;
+  if (!p.left) {
+    el.textContent = `✓ ${p.done} foto sudah di galeri`;
+    el.className = 'upstat okay';
+  } else {
+    el.textContent = `Mengunggah ${p.done}/${total} foto…`;
+    el.className = 'upstat';
+  }
+}
+function renderUploadInfo() {
+  const el = $('#opUploadInfo');
+  if (el) el.textContent = `Antrean unggah: ${uploads.pending} file`;
+}
+window.addEventListener('beforeunload', (e) => {
+  if (uploads.pending) {
+    e.preventDefault();
+    e.returnValue = '';
+  }
+});
 function stamp() {
   const d = new Date();
   const p = (n) => String(n).padStart(2, '0');
@@ -601,6 +804,8 @@ function resetSession() {
   state.filterId = 'asli';
   state.finalBlob = null;
   state.zipping = false;
+  state.payment = null;
+  state.galleryCode = null;
 }
 
 // ---------- panel operator ----------
@@ -615,6 +820,7 @@ enter.operator = async () => {
     el.value = S.packages[Number(i)][k];
   }
   await renderAssets();
+  renderUploadInfo();
   log('Panel operator dibuka');
 };
 leave.operator = () => {
@@ -625,10 +831,21 @@ $('#opClose').addEventListener('click', () => go('welcome'));
 for (const el of $$('[data-set]')) {
   el.addEventListener('change', () => {
     const k = el.dataset.set;
-    S[k] = el.type === 'checkbox' ? el.checked : el.type === 'number' ? Number(el.value) : el.value;
+    S[k] = el.type === 'checkbox' ? el.checked : el.type === 'number' ? Number(el.value) : el.value.trim();
     saveSettings(S);
   });
 }
+$('#opPing').addEventListener('click', async () => {
+  const out = $('#opPingResult');
+  out.textContent = 'Menghubungi server…';
+  try {
+    const r = await server.call('ping', {}, { timeout: 20000 });
+    out.textContent = `Tersambung ✓ · ${r.hasMidtransKey ? (r.sandbox ? 'Midtrans Sandbox' : 'Midtrans LIVE') : 'Server Key Midtrans belum diisi'}`;
+    log('Server OK. Folder Drive: ' + r.folderUrl);
+  } catch (e) {
+    out.textContent = 'Gagal: ' + e.message;
+  }
+});
 for (const el of $$('[data-pkg]')) {
   el.addEventListener('change', () => {
     const [i, k] = el.dataset.pkg.split('.');

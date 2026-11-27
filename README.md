@@ -15,7 +15,12 @@ Aplikasi photobooth self-service berbasis web yang mengontrol kamera mirrorless 
 | `lib/frame-designs.js` | 13 frame bawaan 4R (Grid, Strip, Foto besar, Wedding & acara). Teks diambil dari nama booth/acara dan tanggal |
 | `lib/compose.js` | Gabung foto + filter + frame (4R 1200×1800) |
 | `lib/zip.js` | Membuat ZIP di browser |
-| `tests/` | Uji otomatis: kamera tiruan, filter, frame, ZIP |
+| `lib/qr.js` | Pembuat QR Code tanpa pustaka luar (QR bayar & QR galeri) |
+| `lib/server.js`, `booth/uploader.js` | Penghubung ke server dan antrean unggah foto di latar belakang |
+| `server/Code.gs` | Server Google Apps Script (Tahap 2): QRIS Midtrans, simpan foto di Google Drive, hapus otomatis 3 hari, catatan transaksi di Google Sheet. Cara pasang: [`server/PANDUAN.md`](server/PANDUAN.md) |
+| `g/` | Halaman galeri pelanggan (dibuka lewat QR di layar hasil) |
+| `config.js` | URL server Apps Script (opsional, bisa juga diisi di panel operator) |
+| `tests/` | Uji otomatis: kamera tiruan, filter, frame, ZIP, server Apps Script (dengan layanan Google & Midtrans tiruan) |
 
 ## Booth
 
@@ -24,7 +29,12 @@ sambungkan kamera USB atau pakai kamera demo, atur paket (menit, harga, jumlah c
 dan unggah filter HALD dari Lightroom (unduh HALD identitas → pasang preset di Lightroom → ekspor PNG ukuran asli → unggah).
 Pengaturan dan aset tersimpan di browser tablet.
 
-Belum ada di Tahap 1: pembayaran QRIS, upload ke cloud, QR download, hapus otomatis 7 hari.
+### Tahap 2: QRIS + galeri online
+
+Setelah server dipasang ([panduan](server/PANDUAN.md)) dan diisi di panel operator:
+- **Bayar:** tablet membuat tagihan QRIS lewat server, lalu mengecek status tiap 3 detik. QR berlaku 10 menit. Kalau pelanggan kembali atau QR kedaluwarsa, tagihan dibatalkan. Mode Sandbox memakai simulator Midtrans.
+- **Galeri:** di layar hasil muncul QR. Foto berframe dan semua foto satuan (sudah difilter) diunggah ke folder Google Drive per sesi di latar belakang. Kalau internet putus, unggahan dicoba ulang otomatis.
+- **Hapus otomatis:** server menghapus folder sesi yang umurnya lebih dari 3 hari (dicek tiap jam).
 
 ## Cara pakai Tes Kamera
 

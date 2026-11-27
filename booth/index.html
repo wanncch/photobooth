@@ -83,10 +83,20 @@
       <button class="btn sm" data-go="frame" style="align-self: flex-start">← Kembali</button>
     </div>
     <div class="paybox">
-      <span class="pill disp" style="background: var(--ink); color: #fff; letter-spacing: .18em; font-size: 20px">QRIS</span>
-      <b class="disp" style="font-size: 34px">Mode uji</b>
-      <p style="margin: 0; font-size: 19px; font-weight: 600; max-width: 460px; line-height: 1.5">Pembayaran QRIS menyusul di Tahap 2. Untuk sekarang, tekan tombol di bawah untuk langsung mulai sesi foto.</p>
-      <button class="btn lime" id="skipPayBtn">Mulai sesi foto →</button>
+      <div class="paystate" id="payTest">
+        <span class="pill disp" style="background: var(--ink); color: #fff; letter-spacing: .18em; font-size: 20px">QRIS</span>
+        <b class="disp" style="font-size: 34px">Mode uji</b>
+        <p style="margin: 0; font-size: 19px; font-weight: 600; max-width: 460px; line-height: 1.5">Pembayaran QRIS belum diaktifkan di panel operator. Tekan tombol di bawah untuk langsung mulai sesi foto.</p>
+        <button class="btn lime" id="skipPayBtn">Mulai sesi foto →</button>
+      </div>
+      <div class="paystate" id="payQris" hidden>
+        <div class="row" style="justify-content: center; gap: 10px"><span class="pill disp" style="background: var(--ink); color: #fff; letter-spacing: .18em; font-size: 18px">QRIS</span><span class="pill" id="payTimer">Berlaku 10:00</span></div>
+        <div class="qr-frame" id="payQrFrame"><canvas id="payQr" width="300" height="300"></canvas><img id="payQrImg" alt="QRIS" hidden><div class="qr-msg" id="payQrMsg">Membuat QR…</div></div>
+        <b class="disp" style="font-size: 38px" id="payAmount"></b>
+        <span class="paystatus" id="payStatus">Scan pakai aplikasi bank atau e-wallet apa pun</span>
+        <button class="btn sm lime" id="payRetryBtn" hidden>Buat QR baru</button>
+        <div class="sandbox" id="paySandbox" hidden><span><b>SANDBOX</b> · bayar lewat simulator, jangan pakai aplikasi asli</span><button class="btn sm" id="paySimBtn">Salin link QR &amp; buka simulator</button></div>
+      </div>
     </div>
   </div>
 </section>
@@ -136,14 +146,22 @@
     <div class="frame-preview"><canvas id="finalPreview" width="400" height="600"></canvas></div>
     <div class="done-right">
       <h1 class="title disp">Yeay, fotomu udah jadi!</h1>
-      <p class="muted" style="margin: 0; font-size: 19px">QR untuk unduh di HP menyusul di Tahap 2. Untuk sekarang, cetak atau unduh langsung di tablet ini.</p>
-      <div class="actions">
-        <button class="btn lime" id="printBtn"><span>Cetak (<span id="printCount">1</span> lembar)</span></button>
-        <button class="btn" id="dlFramedBtn">Unduh foto berframe</button>
-        <button class="btn" id="dlZipBtn">Unduh semua foto (ZIP)</button>
-        <div class="progress" id="zipProgress"><i></i></div>
+      <p class="muted" style="margin: 0; font-size: 19px" id="doneNote">Cetak atau unduh langsung di tablet ini.</p>
+      <div class="done-cols">
+        <div class="actions">
+          <button class="btn lime" id="printBtn"><span>Cetak (<span id="printCount">1</span> lembar)</span></button>
+          <button class="btn" id="dlFramedBtn">Unduh foto berframe</button>
+          <button class="btn" id="dlZipBtn">Unduh semua foto (ZIP)</button>
+          <div class="progress" id="zipProgress"><i></i></div>
+          <button class="btn pink" id="finishBtn" style="margin-top: 8px">Selesai</button>
+        </div>
+        <div class="card qr-card" id="qrCard" hidden>
+          <b class="disp">Scan buat unduh di HP</b>
+          <canvas id="galleryQr" width="240" height="240"></canvas>
+          <span class="upstat" id="uploadStatus">Menyiapkan…</span>
+          <span class="muted" style="font-size: 13px">Link aktif 3 hari</span>
+        </div>
       </div>
-      <div class="row" style="margin-top: 10px"><button class="btn pink" id="finishBtn">Selesai</button></div>
     </div>
   </div>
 </section>
@@ -170,11 +188,19 @@
       <div class="log" id="opLog"></div>
     </div>
     <div class="card op-card">
+      <h2 class="disp">Server &amp; pembayaran</h2>
+      <label class="field">URL server (Google Apps Script)<input data-set="serverUrl" placeholder="https://script.google.com/macros/s/…/exec" autocomplete="off" spellcheck="false"></label>
+      <label class="field">Kode booth (sama dengan KODE_BOOTH di server)<input data-set="serverKey" autocomplete="off" spellcheck="false"></label>
+      <label class="field">Pembayaran<select data-set="payMode"><option value="test">Mode uji (tanpa bayar)</option><option value="qris">QRIS Midtrans</option></select></label>
+      <div class="row"><button class="btn sm lime" id="opPing">Tes koneksi</button><span class="muted" id="opPingResult" style="flex: 1; min-width: 0"></span></div>
+      <span class="muted" id="opUploadInfo">Antrean unggah: 0 file</span>
+    </div>
+    <div class="card op-card">
       <h2 class="disp">Booth &amp; paket</h2>
       <label class="field">Nama booth (tampil di frame)<input data-set="boothName"></label>
       <label class="field">Nama acara (opsional)<input data-set="eventName" placeholder="mis. Wedding Bahren &amp; Yenti"></label>
-      <div class="two"><label class="field">Paket A (menit)<input type="number" data-pkg="0.minutes"></label><label class="field">Harga<input data-pkg="0.price"></label><label class="field">Cetak<input type="number" data-pkg="0.prints"></label></div>
-      <div class="two"><label class="field">Paket B (menit)<input type="number" data-pkg="1.minutes"></label><label class="field">Harga<input data-pkg="1.price"></label><label class="field">Cetak<input type="number" data-pkg="1.prints"></label></div>
+      <div class="two"><label class="field">Paket A (menit)<input type="number" data-pkg="0.minutes"></label><label class="field">Harga (Rp)<input data-pkg="0.price" inputmode="numeric"></label><label class="field">Cetak<input type="number" data-pkg="0.prints"></label></div>
+      <div class="two"><label class="field">Paket B (menit)<input type="number" data-pkg="1.minutes"></label><label class="field">Harga (Rp)<input data-pkg="1.price" inputmode="numeric"></label><label class="field">Cetak<input type="number" data-pkg="1.prints"></label></div>
     </div>
     <div class="card op-card">
       <h2 class="disp">Frame dari Canva</h2>

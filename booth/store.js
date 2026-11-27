@@ -16,6 +16,9 @@ export const DEFAULTS = {
   demoCamera: false,
   fullscreen: true,
   hiddenFrames: [],
+  serverUrl: '',
+  serverKey: '',
+  payMode: 'test',
 };
 
 export function loadSettings() {

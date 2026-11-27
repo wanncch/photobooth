@@ -1,0 +1,150 @@
+<!doctype html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#EDE7FF">
+<meta name="robots" content="noindex">
+<title>Foto photobooth kamu</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,700..800&family=Plus+Jakarta+Sans:wght@500;600;700;800&display=swap" rel="stylesheet">
+<style>
+  :root { --bg: #EDE7FF; --ink: #16131F; --muted: #4A4560; --lime: #C8F560; --pink: #FF5CA8; --pink-soft: #FF8CC6; --sun: #FFD23F; }
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  body { margin: 0; background: var(--bg); color: var(--ink); font-family: 'Plus Jakarta Sans', system-ui, sans-serif; }
+  .disp { font-family: 'Bricolage Grotesque', 'Plus Jakarta Sans', sans-serif; font-weight: 800; letter-spacing: -0.03em; }
+  main { max-width: 720px; margin: 0 auto; padding: 20px 16px 48px; display: flex; flex-direction: column; gap: 18px; }
+  .top { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+  .logo { display: inline-flex; align-items: center; gap: 8px; padding: 8px 14px; border: 2.5px solid var(--ink); border-radius: 999px; background: #fff; font-size: 16px; }
+  .pill { display: inline-flex; align-items: center; gap: 6px; padding: 7px 13px; border: 2.5px solid var(--ink); border-radius: 999px; background: #fff; font-weight: 700; font-size: 13px; }
+  h1 { margin: 4px 0 0; font-size: clamp(34px, 9vw, 52px); line-height: 1; }
+  .mark { display: inline-block; padding: 0 10px 4px; background: var(--lime); border: 3px solid var(--ink); border-radius: 14px; transform: rotate(-2deg); }
+  p { margin: 0; color: var(--muted); font-weight: 600; line-height: 1.5; }
+  .btn { display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 48px; padding: 0 20px; border: 3px solid var(--ink); border-radius: 999px; background: #fff; box-shadow: 4px 4px 0 var(--ink); font: 800 16px 'Plus Jakarta Sans', sans-serif; color: var(--ink); text-decoration: none; }
+  .btn:active { transform: translate(2px, 2px); box-shadow: 2px 2px 0 var(--ink); }
+  .btn.lime { background: var(--lime); } .btn.pink { background: var(--pink); }
+  .hero { background: #fff; border: 3px solid var(--ink); border-radius: 24px; box-shadow: 6px 6px 0 var(--ink); padding: 14px; display: flex; flex-direction: column; gap: 12px; }
+  .hero img { width: 100%; display: block; border-radius: 10px; border: 2px solid var(--ink); background: #f3f0fb; min-height: 200px; }
+  .grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; }
+  .ph { background: #fff; border: 2.5px solid var(--ink); border-radius: 16px; box-shadow: 4px 4px 0 var(--ink); overflow: hidden; display: flex; flex-direction: column; }
+  .ph img { width: 100%; aspect-ratio: 3 / 2; object-fit: cover; display: block; background: #f3f0fb; }
+  .ph a { display: flex; align-items: center; justify-content: center; gap: 6px; padding: 10px; font-weight: 800; font-size: 14px; color: var(--ink); text-decoration: none; border-top: 2.5px solid var(--ink); background: var(--lime); }
+  .state { text-align: center; padding: 40px 20px; background: #fff; border: 3px solid var(--ink); border-radius: 24px; box-shadow: 6px 6px 0 var(--ink); display: flex; flex-direction: column; gap: 12px; align-items: center; }
+  .state b { font-size: 26px; }
+  .bar { height: 14px; width: 100%; max-width: 360px; border: 2.5px solid var(--ink); border-radius: 999px; background: #fff; overflow: hidden; }
+  .bar i { display: block; height: 100%; background: var(--lime); transition: width .4s; }
+  .row { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; }
+  .note { font-size: 13px; }
+  [hidden] { display: none !important; }
+</style>
+</head>
+<body>
+<main>
+  <div class="top"><span class="logo disp" id="booth">PHOTOBOOTH</span><span class="pill" id="expires" hidden></span></div>
+  <h1 class="disp">Fotomu <span class="mark">udah siap!</span></h1>
+  <p id="lead">Simpan ke HP sebelum link ini kedaluwarsa.</p>
+
+  <div class="state" id="stateBox"><b class="disp" id="stateTitle">Memuat galeri…</b><p id="stateText"></p><div class="bar" id="stateBar" hidden><i id="stateBarFill" style="width: 0"></i></div></div>
+
+  <section class="hero" id="hero" hidden>
+    <img id="heroImg" alt="Foto berframe">
+    <div class="row"><a class="btn lime" id="heroDl">⬇ Unduh foto berframe</a><a class="btn" id="folderBtn" target="_blank" rel="noopener">Buka semua di Google Drive</a></div>
+  </section>
+  <p id="moreNote" hidden></p>
+  <div class="grid" id="grid"></div>
+  <p class="note" id="tips" hidden>Tips: di iPhone, tekan lama foto lalu pilih "Simpan ke Foto". Untuk mengunduh semua sekaligus, buka di Google Drive lalu pilih "Download all".</p>
+</main>
+<script type="module">
+  import { SERVER_URL } from '../config.js';
+  const $ = (s) => document.querySelector(s);
+  const [code, dep] = decodeURIComponent(location.hash.slice(1)).split('~');
+  const server = dep ? `https://script.google.com/macros/s/${dep}/exec` : SERVER_URL;
+  const thumb = (id, w) => `https://drive.google.com/thumbnail?id=${id}&sz=w${w}`;
+  const dlUrl = (id) => `https://drive.google.com/uc?export=download&id=${id}`;
+  const fmtDate = (t) => new Date(t).toLocaleString('id-ID', { weekday: 'long', day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' });
+  const LIFETIME = 72 * 3600 * 1000;
+  let timer = null;
+
+  function showState(title, text, frac = null) {
+    $('#stateBox').hidden = false;
+    $('#stateTitle').textContent = title;
+    $('#stateText').textContent = text;
+    $('#stateBar').hidden = frac === null;
+    if (frac !== null) $('#stateBarFill').style.width = `${Math.round(frac * 100)}%`;
+  }
+  function imgWithFallback(img, id, w) {
+    img.src = thumb(id, w);
+    img.onerror = () => {
+      img.onerror = null;
+      img.src = `https://lh3.googleusercontent.com/d/${id}=w${w}`;
+    };
+  }
+  const createdFromCode = (c) => parseInt(c.slice(0, 8), 36);
+
+  async function load() {
+    clearTimeout(timer);
+    if (!/^[a-z0-9]{10,32}$/.test(code || '') || !server) return showState('Link tidak valid', 'Coba scan ulang QR di booth.');
+    let j;
+    try {
+      const res = await fetch(`${server}?action=list&code=${code}`);
+      j = await res.json();
+    } catch (e) {
+      showState('Gagal memuat', 'Cek koneksi internetmu, nanti halaman ini mencoba lagi.');
+      timer = setTimeout(load, 8000);
+      return;
+    }
+    if (!j.ok) return showState('Gagal memuat', j.error || '');
+    if (!j.found) {
+      const t = createdFromCode(code);
+      if (t && Date.now() - t > LIFETIME) return showState('Galeri sudah kedaluwarsa', 'Foto otomatis dihapus 3 hari setelah sesi.');
+      showState('Foto sedang dikirim…', 'Booth sedang mengunggah fotomu. Halaman ini akan muncul sendiri sebentar lagi.', 0);
+      timer = setTimeout(load, 6000);
+      return;
+    }
+    render(j);
+    if (j.files.length < j.total) timer = setTimeout(load, 6000);
+  }
+
+  let shown = new Set();
+  function render(j) {
+    if (j.booth) $('#booth').textContent = j.booth;
+    if (j.event) document.title = `Foto ${j.event}`;
+    $('#expires').hidden = false;
+    $('#expires').textContent = `Tersedia sampai ${fmtDate(j.expires)}`;
+    $('#lead').textContent = j.event ? `${j.event}. Simpan ke HP sebelum link kedaluwarsa.` : 'Simpan ke HP sebelum link ini kedaluwarsa.';
+    const framed = j.files.find((f) => f.name.startsWith('00-'));
+    const rest = j.files.filter((f) => f !== framed);
+    if (j.files.length < j.total) showState('Masih mengunggah…', `${j.files.length} dari ${j.total} foto sudah masuk.`, j.files.length / j.total);
+    else $('#stateBox').hidden = true;
+    if (framed && !shown.has(framed.id)) {
+      shown.add(framed.id);
+      imgWithFallback($('#heroImg'), framed.id, 1400);
+      $('#heroDl').href = dlUrl(framed.id);
+      $('#folderBtn').href = `https://drive.google.com/drive/folders/${j.folderId}`;
+      $('#hero').hidden = false;
+    }
+    for (const f of rest) {
+      if (shown.has(f.id)) continue;
+      shown.add(f.id);
+      const el = document.createElement('div');
+      el.className = 'ph';
+      const img = document.createElement('img');
+      img.alt = f.name;
+      img.loading = 'lazy';
+      imgWithFallback(img, f.id, 900);
+      const a = document.createElement('a');
+      a.href = dlUrl(f.id);
+      a.textContent = '⬇ Unduh';
+      el.append(img, a);
+      $('#grid').appendChild(el);
+    }
+    $('#moreNote').hidden = !rest.length;
+    $('#moreNote').textContent = `${rest.length} foto satuan, sudah pakai filter pilihanmu:`;
+    $('#tips').hidden = false;
+  }
+  window.addEventListener('hashchange', () => location.reload());
+  load();
+</script>
+</body>
+</html>
