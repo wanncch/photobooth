@@ -619,7 +619,7 @@ export function initAdmin(ctx) {
     try {
       S.demoCamera = false;
       save();
-      await camera.pickAndConnect();
+      await camera.connectKnownOrPick();
     } catch (e) {
       if (e.name !== 'NotFoundError') toast(e.message, 6000);
     }
@@ -633,7 +633,7 @@ export function initAdmin(ctx) {
     S.demoCamera = false;
     save();
     stopAdminLv();
-    camera.disconnect();
+    camera.disconnectByOperator();
   });
   let shotUrl = null;
   $('#opTestShot').addEventListener('click', async () => {

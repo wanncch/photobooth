@@ -33,6 +33,12 @@ Pengaturan dan aset tersimpan di browser tablet.
 
 Booth bisa dipasang seperti aplikasi (PWA): buka `booth/` di Chrome tablet → menu ⋮ → **Instal aplikasi** (atau **Tambahkan ke layar utama**). Setelah dipasang, booth punya ikon sendiri, terbuka layar penuh dalam posisi landscape, dan tetap bisa dibuka walau internet putus (pembayaran QRIS dan galeri tetap butuh internet). Jangan buka di mode Samaran/Incognito, karena Chrome tidak mengizinkan pemasangan di sana.
 
+### Kabel USB ke kamera
+
+- Kalau kabel tercabut atau kamera dimatikan lalu dinyalakan lagi, booth menyambung sendiri (tanpa pemilih perangkat) setelah kamera pernah diizinkan sekali. Kalau kamera tidak merespons, booth mencoba ulang sendiri tiap 5–30 detik. Tombol **Putuskan** di panel admin menghentikan sambung otomatis sampai kamera disambungkan lagi.
+- Layar tablet dijaga tetap menyala selama booth terbuka, supaya Android tidak mematikan USB.
+- Setelan kamera yang disarankan: *JPEG Image Size* **S: 6.0M** (booth memakai maksimal 3000 px, jadi transfer jauh lebih cepat tanpa hasil yang beda), *Still Img. Save Dest.* **PC+Camera** dengan kartu SD terpasang (cadangan), *Smartphone Connection* **Off**, *USB Power Supply* **Off** kalau kamera memakai baterai dummy.
+
 ### Tahap 2: QRIS + galeri online
 
 Setelah server dipasang ([panduan](server/PANDUAN.md)) dan diisi di panel admin:
@@ -59,6 +65,9 @@ Halaman ini tidak memakai tombol "Capture" ala gPhoto2 yang menunggu tanpa batas
 
 ```bash
 node tests/mock-test.mjs
+node tests/reconnect-test.mjs
+node tests/camera-settings-test.mjs
+node tests/server-test.mjs
 node tests/lib-test.mjs
 ```
 

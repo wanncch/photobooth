@@ -77,6 +77,8 @@ function renderCamStatus({ state: st, text }) {
     $(txt).textContent = st === 'ok' ? `Kamera siap · ${text}` : text;
   }
   $('#camWarn').style.display = state.screen === 'session' && st !== 'ok' ? 'flex' : 'none';
+  $('#camWarnText').innerHTML = st === 'connecting' ? 'Menyambung ulang kamera…<br>Tunggu sebentar ya.' : st === 'error' ? 'Kamera terputus.<br>Cek kabel atau panggil operator ya.' : 'Kamera belum tersambung.<br>Panggil operator ya.';
+  $('#warnConnect').hidden = st === 'connecting';
   if (st !== 'ok') stopAuto();
   renderSessionControls();
 }
@@ -331,7 +333,23 @@ async function timeUp() {
   toDone();
 }
 
+// Layar tablet dijaga tetap menyala selama booth terbuka: kalau layar mati, Android bisa ikut
+// mematikan USB dan kamera terputus. Kunci layar dilepas browser saat tab disembunyikan,
+// jadi diminta lagi setiap booth terlihat atau disentuh.
 let wakeLock = null;
+async function keepAwake() {
+  if (!('wakeLock' in navigator) || document.visibilityState !== 'visible') return;
+  if (wakeLock && !wakeLock.released) return;
+  try {
+    wakeLock = await navigator.wakeLock.request('screen');
+  } catch {
+    /* ditolak (mis. mode hemat baterai): coba lagi di sentuhan berikutnya */
+  }
+}
+document.addEventListener('visibilitychange', keepAwake);
+document.addEventListener('pointerdown', keepAwake, { passive: true });
+keepAwake();
+
 enter.session = async () => {
   if (!clock.started) clock.left = state.pkg.minutes * 60;
   state.ending = false;
@@ -342,11 +360,7 @@ enter.session = async () => {
   renderShotsRail();
   renderCamStatus({ state: camera.state, text: camera.statusText || '' });
   camera.startLiveView($('#lvCanvas'));
-  try {
-    wakeLock = await navigator.wakeLock?.request('screen');
-  } catch {
-    /* abaikan */
-  }
+  keepAwake();
   renderClock();
   runClockLoop();
 };
@@ -356,13 +370,12 @@ leave.session = () => {
   commitUndo();
   hideOverlays();
   camera.stopLiveView();
-  wakeLock?.release?.().catch(() => {});
 };
 $('#shutterBtn').addEventListener('click', () => shootFlow());
 $('#endSessionBtn').addEventListener('click', () => endSession());
 $('#warnConnect').addEventListener('click', async () => {
   try {
-    await camera.pickAndConnect();
+    await camera.connectKnownOrPick();
   } catch (e) {
     if (e.name !== 'NotFoundError') toast(e.message);
   }

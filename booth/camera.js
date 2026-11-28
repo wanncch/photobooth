@@ -20,14 +20,52 @@ export class BoothCamera extends EventTarget {
     this.lv = null; // { canvas, running, paused, inFrame }
     this.watchTimer = null;
     this.recovering = false;
-    if ('usb' in navigator) {
+    this.retryTimer = null;
+    this.retryN = 0;
+    this.retryBase = 5000;
+    this.plugDelay = 1500; // kamera butuh jeda sebentar setelah dicolok sebelum mau diajak bicara
+    if (typeof navigator !== 'undefined' && 'usb' in navigator) {
       navigator.usb.addEventListener('disconnect', (e) => {
         if (e.device === this.usb) {
           this.log('Kamera terputus (kabel dicabut / kamera mati)');
-          this._teardown('Kamera terputus');
+          this._teardown('Kamera terputus · colok lagi kabelnya');
         }
       });
+      // Kabel dicolok lagi / kamera dinyalakan lagi → sambung sendiri tanpa operator.
+      navigator.usb.addEventListener('connect', (e) => this._onPlug(e.device));
     }
+  }
+
+  /** Sambung otomatis saat kamera Sony yang sudah pernah diizinkan muncul lagi. */
+  async _onPlug(device) {
+    if (!device || device.vendorId !== SONY.VENDOR_ID) return;
+    if (this.mode === 'demo' || this.manualOff) return;
+    if (this.state === 'ok' || this.state === 'connecting') return;
+    this.log('Kamera terdeteksi lagi, menyambung otomatis…');
+    this._clearRetry();
+    await sleep(this.plugDelay);
+    if (this.state === 'ok' || this.state === 'connecting' || this.mode === 'demo' || this.manualOff) return;
+    await this.connectUsb(device).catch((e) => this.log('Sambung otomatis gagal: ' + e.message));
+  }
+
+  /** Selama kamera USB bermasalah, coba sambung ulang sendiri dengan jeda makin panjang (maks. 30 dtk). */
+  _armRetry() {
+    if (this.mode !== 'usb' || this.manualOff || this.retryTimer) return;
+    const wait = Math.min(30000, this.retryBase * 2 ** Math.min(this.retryN, 3));
+    this.retryTimer = setTimeout(async () => {
+      this.retryTimer = null;
+      if (this.mode !== 'usb' || this.manualOff || this.state === 'ok' || this.state === 'connecting' || this.recovering) return;
+      this.retryN++;
+      const d = await this.knownDevice().catch(() => null);
+      if (!d) return this._armRetry(); // kabel belum dicolok; event 'connect' juga akan membangunkan kita
+      this.log(`Mencoba menyambung ulang kamera (ke-${this.retryN})`);
+      await this.connectUsb(d).catch(() => {});
+    }, wait);
+  }
+
+  _clearRetry() {
+    clearTimeout(this.retryTimer);
+    this.retryTimer = null;
   }
 
   get ready() {
@@ -37,7 +75,12 @@ export class BoothCamera extends EventTarget {
   _set(state, text) {
     this.state = state;
     this.statusText = text;
+    if (state === 'ok') {
+      this.retryN = 0;
+      this._clearRetry();
+    }
     this.dispatchEvent(new CustomEvent('status', { detail: { state, text } }));
+    if (state === 'error') this._armRetry();
   }
 
   // ---------- sambung ----------
@@ -45,6 +88,13 @@ export class BoothCamera extends EventTarget {
     if (!('usb' in navigator)) return null;
     const list = await navigator.usb.getDevices();
     return list.find((d) => d.vendorId === SONY.VENDOR_ID) || null;
+  }
+
+  /** Sambung kamera yang sudah pernah diizinkan; baru tampilkan pemilih perangkat kalau belum ada. */
+  async connectKnownOrPick() {
+    const d = await this.knownDevice();
+    if (d) return this.connectUsb(d);
+    return this.pickAndConnect();
   }
 
   async pickAndConnect() {
@@ -56,6 +106,7 @@ export class BoothCamera extends EventTarget {
   async connectUsb(device) {
     if (this.state === 'connecting') return;
     await this.disconnect();
+    this.manualOff = false;
     this.mode = 'usb';
     this.usb = device;
     this._set('connecting', 'Menyambung kamera…');
@@ -102,13 +153,23 @@ export class BoothCamera extends EventTarget {
 
   useDemo() {
     this.disconnect();
+    this._clearRetry();
     this.mode = 'demo';
     this._set('ok', 'Kamera demo');
   }
 
+  /** Operator memutus kamera dari panel admin: jangan sambung sendiri sampai disambungkan lagi. */
+  async disconnectByOperator() {
+    this.manualOff = true;
+    this._clearRetry();
+    await this.disconnect();
+  }
+
   async disconnect() {
+    this._clearRetry();
     this._stopWatcher();
     if (this.mode === 'usb') await this._closeUsb();
+    this.usb = null;
     this.mode = 'none';
     this._set('off', 'Kamera belum tersambung');
   }
