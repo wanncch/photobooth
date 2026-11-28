@@ -128,7 +128,7 @@
       <button class="shutter" id="shutterBtn" aria-label="Jepret satu foto"></button>
       <span class="hint" id="shutterHint">Ketuk tombol pink buat jepret 1 foto (hitung mundur 5)</span>
     </div>
-    <div class="camwarn" id="camWarn"><span id="camWarnText">Kamera belum tersambung.<br>Panggil operator ya.</span><button class="btn lime" id="warnConnect">Sambungkan kamera</button></div>
+    <div class="camwarn" id="camWarn"><span id="camWarnText">Kamera belum tersambung.<br>Panggil operator ya.</span><div class="warnbtns"><button class="btn lime" id="warnConnect">Sambungkan kamera</button><button class="btn" id="warnTablet" hidden>Pakai kamera tablet</button></div></div>
   </div>
   <div class="rail">
     <div class="railhead"><b class="disp">Foto kamu</b><span id="maxNote">maks. 6</span></div>
@@ -310,12 +310,15 @@
         <div class="camleft">
           <section class="acard"><h2 class="disp">Pratinjau</h2><span class="asub">Berubah langsung saat setelan diganti</span>
             <div class="adlv"><canvas id="adminLv" width="640" height="426"></canvas><img id="adminShot" alt="Hasil tes jepret" hidden><span class="pill adlvtag" id="adminLvTag">LIVE</span></div>
-            <div class="row"><button class="btn sm lime" id="opConnect">Sambungkan USB</button><button class="btn sm" id="opDisconnect">Putuskan</button><button class="btn sm" id="opDemo">Demo</button><button class="btn sm" id="opTestShot">Tes jepret</button></div>
+            <div class="seg sm" id="camSrcSeg"><button data-src="sony">Sony USB</button><button data-src="tablet">Tablet</button><button data-src="demo">Demo</button></div>
+            <div class="seg sm" id="tabCamSeg" hidden><button data-face="user">Kamera depan</button><button data-face="environment">Kamera belakang</button></div>
+            <div class="row"><button class="btn sm lime" id="opConnect">Sambungkan</button><button class="btn sm" id="opDisconnect">Putuskan</button><button class="btn sm" id="opTestShot">Tes jepret</button></div>
           </section>
           <section class="acard"><h2 class="disp">Booth</h2>
             <div class="stepper" data-step="afMs" data-min="0" data-max="2000" data-inc="100" data-unit=" ms" data-label="Waktu fokus" data-note="Jeda setengah tekan sebelum jepret"></div>
             <div class="toggle" data-toggle="mirror" data-label="Live view dicerminkan" data-note="Seperti bercermin"></div>
             <div class="toggle" data-toggle="fullscreen" data-label="Layar penuh saat mulai" data-note="Sembunyikan bilah browser"></div>
+            <div class="toggle" data-toggle="tabletFallback" data-label="Kamera tablet sebagai cadangan" data-note="Muncul tombol saat Sony terputus di tengah sesi"></div>
           </section>
         </div>
         <section class="acard camright"><h2 class="disp">Setelan kamera</h2><span class="asub">Hanya setelan yang diizinkan mode kamera yang bisa diubah</span>

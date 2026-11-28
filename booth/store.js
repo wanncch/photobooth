@@ -16,6 +16,9 @@ export const DEFAULTS = {
   doneSeconds: 120,
   extraPrintPrice: 5000,
   demoCamera: false,
+  camSource: '', // 'sony' | 'tablet' | 'demo' (kosong = ikut demoCamera, untuk setelan lama)
+  tabletCam: 'user', // kamera tablet: 'user' (depan) | 'environment' (belakang)
+  tabletFallback: true, // tombol "Pakai kamera tablet" saat Sony terputus di tengah sesi
   fullscreen: true,
   hiddenFrames: [],
   serverUrl: '',
@@ -27,6 +30,9 @@ export const DEFAULTS = {
   pinHash: '',
   pinSalt: '',
 };
+
+/** Sumber kamera yang dipilih operator. */
+export const camSource = (s) => (['sony', 'tablet', 'demo'].includes(s.camSource) ? s.camSource : s.demoCamera ? 'demo' : 'sony');
 
 export function loadSettings() {
   try {

@@ -259,6 +259,10 @@ button { font: inherit; color: inherit; cursor: pointer; }
 .seg { display: flex; gap: 8px; }
 .seg button { flex: 1; min-height: 48px; border: 2.5px solid var(--ink); border-radius: 14px; background: #fff; color: var(--ink); font: 700 16px 'Plus Jakarta Sans', sans-serif; }
 .seg button.sel { background: var(--ink); color: #fff; }
+.seg.sm button { min-height: 40px; font-size: 14px; border-radius: 12px; padding: 0 8px; }
+.adlv + .seg, .seg + .seg, .seg + .row { margin-top: 10px; }
+.camwarn .warnbtns { display: flex; gap: 12px; flex-wrap: wrap; justify-content: center; }
+.camwarn .btn { color: var(--ink); }
 .kv { display: flex; justify-content: space-between; gap: 12px; padding: 12px 0; border-bottom: 2px solid var(--bg); font-size: 16px; }
 .kv span { font-weight: 600; color: var(--muted); }
 a.btn { text-decoration: none; color: var(--ink); }

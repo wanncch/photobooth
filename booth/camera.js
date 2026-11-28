@@ -1,4 +1,5 @@
-// camera.js — kamera untuk booth: Sony lewat USB (teruji di ZV-E10) atau kamera demo.
+// camera.js — kamera untuk booth: Sony lewat USB (teruji di ZV-E10), kamera bawaan tablet/HP
+// (lewat Chrome: getUserMedia + ImageCapture), atau kamera demo.
 // Event: 'status' (detail: {state, text}), 'photo' (detail: {blob, name, source}).
 
 import { PtpDevice, TimeoutError, sleep } from '../lib/ptp.js';
@@ -11,7 +12,9 @@ export class BoothCamera extends EventTarget {
   constructor({ log = console.log } = {}) {
     super();
     this.log = log;
-    this.mode = 'none'; // 'usb' | 'demo' | 'none'
+    this.mode = 'none'; // 'usb' | 'browser' | 'demo' | 'none'
+    this.browser = null; // { stream, track, video, ic, opts }
+    this.fallback = false; // kamera tablet dipakai sementara karena Sony bermasalah
     this.state = 'off'; // 'off' | 'connecting' | 'ok' | 'error'
     this.usb = null;
     this.ptp = null;
@@ -40,16 +43,30 @@ export class BoothCamera extends EventTarget {
   async _onPlug(device) {
     if (!device || device.vendorId !== SONY.VENDOR_ID) return;
     if (this.mode === 'demo' || this.manualOff) return;
-    if (this.state === 'ok' || this.state === 'connecting') return;
+    // Kamera tablet yang dipilih operator tidak direbut. Cadangan sementara diganti lagi ke Sony,
+    // tapi tidak di tengah live view (pelanggan sedang berpose).
+    if (this.mode === 'browser' && (!this.fallback || (this.lv && this.lv.running))) return;
+    if (this.mode !== 'browser' && (this.state === 'ok' || this.state === 'connecting')) return;
     this.log('Kamera terdeteksi lagi, menyambung otomatis…');
     this._clearRetry();
     await sleep(this.plugDelay);
-    if (this.state === 'ok' || this.state === 'connecting' || this.mode === 'demo' || this.manualOff) return;
+    if (this.mode === 'usb' && (this.state === 'ok' || this.state === 'connecting')) return;
+    if (this.mode === 'demo' || this.manualOff || (this.mode === 'browser' && this.lv && this.lv.running)) return;
     await this.connectUsb(device).catch((e) => this.log('Sambung otomatis gagal: ' + e.message));
   }
 
   /** Selama kamera USB bermasalah, coba sambung ulang sendiri dengan jeda makin panjang (maks. 30 dtk). */
   _armRetry() {
+    if (this.mode === 'browser' && !this.manualOff && !this.retryTimer) {
+      this.retryTimer = setTimeout(() => {
+        this.retryTimer = null;
+        if (this.mode !== 'browser' || this.state === 'ok' || this.state === 'connecting') return;
+        if (typeof document !== 'undefined' && document.visibilityState !== 'visible') return this._armRetry();
+        this.retryN++;
+        this.connectBrowser(this.browser?.opts || {}).catch(() => {});
+      }, Math.min(30000, this.retryBase * 2 ** Math.min(this.retryN, 3)));
+      return;
+    }
     if (this.mode !== 'usb' || this.manualOff || this.retryTimer) return;
     const wait = Math.min(30000, this.retryBase * 2 ** Math.min(this.retryN, 3));
     this.retryTimer = setTimeout(async () => {
@@ -107,6 +124,7 @@ export class BoothCamera extends EventTarget {
     if (this.state === 'connecting') return;
     await this.disconnect();
     this.manualOff = false;
+    this.fallback = false;
     this.mode = 'usb';
     this.usb = device;
     this._set('connecting', 'Menyambung kamera…');
@@ -154,6 +172,7 @@ export class BoothCamera extends EventTarget {
   useDemo() {
     this.disconnect();
     this._clearRetry();
+    this.fallback = false;
     this.mode = 'demo';
     this._set('ok', 'Kamera demo');
   }
@@ -169,6 +188,7 @@ export class BoothCamera extends EventTarget {
     this._clearRetry();
     this._stopWatcher();
     if (this.mode === 'usb') await this._closeUsb();
+    this._closeBrowser();
     this.usb = null;
     this.mode = 'none';
     this._set('off', 'Kamera belum tersambung');
@@ -214,6 +234,118 @@ export class BoothCamera extends EventTarget {
     }
   }
 
+  // ---------- kamera tablet / HP (lewat Chrome) ----------
+  get hasBrowserCamera() {
+    return typeof navigator !== 'undefined' && !!navigator.mediaDevices?.getUserMedia;
+  }
+
+  /**
+   * Buka kamera bawaan perangkat. opts.facing: 'user' (depan) | 'environment' (belakang);
+   * opts.fallback: true kalau dipakai sementara menggantikan Sony.
+   */
+  async connectBrowser(opts = {}) {
+    if (!this.hasBrowserCamera) throw new Error('Browser ini tidak bisa membuka kamera. Pakai Google Chrome.');
+    if (this.state === 'connecting' && this.mode === 'browser') return;
+    const facing = opts.facing === 'environment' ? 'environment' : 'user';
+    const fallback = !!opts.fallback;
+    await this.disconnect();
+    this.manualOff = false;
+    this.fallback = fallback;
+    this.mode = 'browser';
+    this._set('connecting', 'Membuka kamera tablet…');
+    try {
+      // Pratinjau 4:3 supaya bingkainya sama dengan foto diam kamera tablet.
+      const stream = await navigator.mediaDevices.getUserMedia({
+        audio: false,
+        video: { facingMode: { ideal: facing }, width: { ideal: 1440 }, height: { ideal: 1080 }, aspectRatio: { ideal: 4 / 3 } },
+      });
+      const track = stream.getVideoTracks()[0];
+      const video = document.createElement('video');
+      Object.assign(video, { muted: true, playsInline: true, autoplay: true });
+      video.setAttribute('playsinline', '');
+      video.srcObject = stream;
+      await video.play().catch(() => {});
+      await new Promise((r) => (video.readyState >= 2 ? r() : video.addEventListener('loadeddata', r, { once: true })));
+      const ic = typeof ImageCapture !== 'undefined' ? new ImageCapture(track) : null;
+      let caps = null;
+      if (ic) caps = await ic.getPhotoCapabilities().catch(() => null);
+      this.browser = { stream, track, video, ic, caps, opts: { facing, fallback }, n: this.browser?.n || 0 };
+      track.addEventListener('ended', () => {
+        if (this.browser?.track !== track) return;
+        this.log('Kamera tablet berhenti (dipakai aplikasi lain / izin dicabut)');
+        this._closeBrowser();
+        this._set('error', 'Kamera tablet terputus');
+      });
+      const st = track.getSettings ? track.getSettings() : {};
+      const photo = caps?.imageWidth?.max ? `${caps.imageWidth.max}×${caps.imageHeight.max}` : `${video.videoWidth}×${video.videoHeight}`;
+      this.log(`Kamera tablet: ${track.label || '?'} · pratinjau ${st.width || video.videoWidth}×${st.height || video.videoHeight} · foto ${photo}${ic ? '' : ' (tanpa ImageCapture, pakai bingkai video)'}`);
+      this._set('ok', (facing === 'user' ? 'Kamera depan tablet' : 'Kamera belakang tablet') + (fallback ? ' (cadangan)' : ''));
+      if (this.lv && this.lv.running) this._videoLoop();
+    } catch (e) {
+      this._closeBrowser();
+      const msg =
+        e.name === 'NotAllowedError' ? 'Izin kamera ditolak. Buka ikon gembok di Chrome → Izin → Kamera → Izinkan.'
+        : e.name === 'NotFoundError' || e.name === 'OverconstrainedError' ? 'Kamera tablet tidak ditemukan'
+        : e.name === 'NotReadableError' ? 'Kamera tablet sedang dipakai aplikasi lain. Tutup aplikasi itu dulu.'
+        : e.message;
+      this.log('Kamera tablet gagal: ' + (e.name || '') + ' ' + e.message);
+      this._set('error', 'Kamera tablet gagal dibuka');
+      throw new Error(msg);
+    }
+  }
+
+  _closeBrowser() {
+    const b = this.browser;
+    if (!b || !b.stream) return;
+    b.stream.getTracks().forEach((t) => t.stop());
+    b.video.srcObject = null;
+    this.browser = { opts: b.opts, n: b.n };
+  }
+
+  browserInfo() {
+    const b = this.browser;
+    if (this.mode !== 'browser' || !b?.track) return null;
+    const st = b.track.getSettings ? b.track.getSettings() : {};
+    return {
+      label: b.track.label || 'Kamera',
+      preview: `${st.width || b.video.videoWidth}×${st.height || b.video.videoHeight}`,
+      photo: b.caps?.imageWidth?.max ? `${b.caps.imageWidth.max}×${b.caps.imageHeight.max}` : `${b.video.videoWidth}×${b.video.videoHeight}`,
+      fullRes: !!b.ic,
+    };
+  }
+
+  async _browserPhoto() {
+    const b = this.browser;
+    if (!b?.track || b.track.readyState !== 'live') throw new Error('Kamera tablet belum siap');
+    let blob = null;
+    if (b.ic) {
+      try {
+        const opt = {};
+        if (b.caps?.fillLightMode?.includes?.('off')) opt.fillLightMode = 'off';
+        blob = await Promise.race([b.ic.takePhoto(opt), sleep(8000).then(() => null)]);
+      } catch (e) {
+        this.log('Foto penuh gagal, pakai bingkai video: ' + e.message);
+      }
+    }
+    if (!blob || blob.size < 1000) {
+      const v = b.video;
+      const c = document.createElement('canvas');
+      c.width = v.videoWidth;
+      c.height = v.videoHeight;
+      c.getContext('2d').drawImage(v, 0, 0);
+      return new Promise((r) => c.toBlob(r, 'image/jpeg', 0.92));
+    }
+    if (blob.type === 'image/jpeg') return blob;
+    // beberapa perangkat memberi PNG: jadikan JPEG supaya nama & ukuran file konsisten
+    const bmp = await createImageBitmap(blob);
+    const c = document.createElement('canvas');
+    c.width = bmp.width;
+    c.height = bmp.height;
+    c.getContext('2d').drawImage(bmp, 0, 0);
+    bmp.close && bmp.close();
+    return new Promise((r) => c.toBlob(r, 'image/jpeg', 0.92));
+  }
+
   // ---------- setelan kamera (panel admin) ----------
   async readSettings() {
     if (this.mode === 'demo') {
@@ -226,6 +358,12 @@ export class BoothCamera extends EventTarget {
 
   /** Daftar semua properti mentah, untuk Diagnostik. */
   async rawPropsText() {
+    if (this.mode === 'browser') {
+      const t = this.browser?.track;
+      if (!t) return '';
+      const caps = t.getCapabilities ? t.getCapabilities() : {};
+      return JSON.stringify({ label: t.label, settings: t.getSettings ? t.getSettings() : {}, capabilities: caps, photo: this.browser.caps || null }, null, 1);
+    }
     const list = this.mode === 'demo' ? [...(this._demoProps || demoProps()).values()] : this.mode === 'usb' && this.cam ? await this.cam.dumpProps() : [];
     return list.map(describeProp).join('\n');
   }
@@ -243,6 +381,7 @@ export class BoothCamera extends EventTarget {
       this.log(`Demo: ${def.label} → ${def.fmt(target)}`);
       return;
     }
+    if (this.mode === 'browser') throw new Error('Setelan ini khusus kamera Sony');
     if (!this.ready || !this.cam) throw new Error('Kamera belum siap');
     if (this.busy) throw new Error('Kamera sedang memotret, coba lagi sebentar');
     const read = async () => (await this.cam.readProps()).get(def.code);
@@ -288,6 +427,7 @@ export class BoothCamera extends EventTarget {
   startLiveView(canvas) {
     this.lv = { canvas, ctx: canvas.getContext('2d'), running: true, paused: false, inFrame: false, frames: 0 };
     if (this.mode === 'demo') this._demoLoop();
+    else if (this.mode === 'browser') this._videoLoop();
     else if (this.ready) this._lvLoop();
   }
 
@@ -307,9 +447,15 @@ export class BoothCamera extends EventTarget {
     if (this.lv) this.lv.paused = false;
   }
 
+  /** Tunggu loop live view sumber sebelumnya berhenti (saat ganti Sony ↔ tablet). */
+  async _lvFree(lv) {
+    for (let i = 0; lv.looping && i < 150; i++) await sleep(20);
+    return !lv.looping;
+  }
+
   async _lvLoop() {
     const lv = this.lv;
-    if (!lv || lv.looping) return;
+    if (!lv || !(await this._lvFree(lv))) return;
     lv.looping = true;
     try {
       while (lv.running && this.lv === lv && this.mode === 'usb' && this.ready) {
@@ -346,6 +492,24 @@ export class BoothCamera extends EventTarget {
     }
   }
 
+  async _videoLoop() {
+    const lv = this.lv;
+    if (!lv || !(await this._lvFree(lv))) return;
+    lv.looping = true;
+    try {
+      while (lv.running && this.lv === lv && this.mode === 'browser') {
+        const v = this.browser?.video;
+        if (!lv.paused && v && v.videoWidth && this.ready) {
+          drawCover(lv.ctx, lv.canvas, v);
+          lv.frames++;
+        }
+        await new Promise((r) => requestAnimationFrame(r));
+      }
+    } finally {
+      lv.looping = false;
+    }
+  }
+
   async _demoLoop() {
     const lv = this.lv;
     const t0 = performance.now();
@@ -361,6 +525,13 @@ export class BoothCamera extends EventTarget {
     if (this.busy) throw new Error('Kamera sedang sibuk');
     this.busy = true;
     try {
+      if (this.mode === 'browser') {
+        const t = performance.now();
+        const blob = await this._browserPhoto();
+        const n = ++this.browser.n;
+        this.log(`Foto tablet #${n} · ${(blob.size / 1048576).toFixed(1)} MB · ${Math.round(performance.now() - t)} ms`);
+        return { blob, name: `TAB${String(n).padStart(4, '0')}.JPG` };
+      }
       if (this.mode === 'demo') {
         await sleep(600);
         const blob = await demoPhoto(++this._demoN || (this._demoN = 1));
@@ -421,8 +592,9 @@ export class BoothCamera extends EventTarget {
 // ---------- gambar ----------
 function drawCover(ctx, canvas, src) {
   const cw = canvas.width, ch = canvas.height;
-  const s = Math.max(cw / src.width, ch / src.height);
-  const w = src.width * s, h = src.height * s;
+  const sw = src.videoWidth || src.width, sh = src.videoHeight || src.height;
+  const s = Math.max(cw / sw, ch / sh);
+  const w = sw * s, h = sh * s;
   ctx.drawImage(src, (cw - w) / 2, (ch - h) / 2, w, h);
 }
 

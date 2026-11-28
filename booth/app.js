@@ -1,7 +1,7 @@
 // app.js — alur booth: sambut → paket → frame → bayar (mode uji) → sesi foto → pilih foto & filter → cetak/unduh.
 
 import { BoothCamera } from './camera.js';
-import { loadSettings, saveSettings, putAsset, deleteAsset, listAssets } from './store.js';
+import { loadSettings, saveSettings, putAsset, deleteAsset, listAssets, camSource } from './store.js';
 import { BUILTIN_FRAMES, FRAME_CATEGORIES } from '../lib/frames.js';
 import { BUILTIN_FILTERS, builtinLut, lutFromHald, identityHald, applyLut } from '../lib/filters.js';
 import { prepareFrame, composite, gradeToBlob, canvasToBlob, makeCanvas } from '../lib/compose.js';
@@ -77,18 +77,33 @@ function renderCamStatus({ state: st, text }) {
     $(txt).textContent = st === 'ok' ? `Kamera siap · ${text}` : text;
   }
   $('#camWarn').style.display = state.screen === 'session' && st !== 'ok' ? 'flex' : 'none';
-  $('#camWarnText').innerHTML = st === 'connecting' ? 'Menyambung ulang kamera…<br>Tunggu sebentar ya.' : st === 'error' ? 'Kamera terputus.<br>Cek kabel atau panggil operator ya.' : 'Kamera belum tersambung.<br>Panggil operator ya.';
-  $('#warnConnect').hidden = st === 'connecting';
+  const canFallback = camSource(S) === 'sony' && S.tabletFallback !== false && camera.hasBrowserCamera && camera.mode !== 'browser' && st !== 'connecting';
+  const help = canFallback ? 'Panggil operator, atau pakai kamera tablet dulu.' : st === 'error' ? 'Cek kabel atau panggil operator ya.' : 'Panggil operator ya.';
+  $('#camWarnText').innerHTML = st === 'connecting' ? 'Menyambung kamera…<br>Tunggu sebentar ya.' : (st === 'error' ? 'Kamera terputus.' : 'Kamera belum tersambung.') + '<br>' + help;
+  $('#warnConnect').hidden = st === 'connecting' || camera.mode === 'browser';
+  $('#warnTablet').hidden = !canFallback;
   if (st !== 'ok') stopAuto();
   renderSessionControls();
 }
 async function autoConnect() {
-  if (S.demoCamera) return camera.useDemo();
+  const src = camSource(S);
+  if (src === 'demo') return camera.useDemo();
   try {
+    if (src === 'tablet') return await camera.connectBrowser({ facing: S.tabletCam });
     const d = await camera.knownDevice();
     if (d) await camera.connectUsb(d);
   } catch (e) {
     log('Sambung otomatis gagal: ' + e.message);
+  }
+}
+
+/** Sony bermasalah di tengah sesi → pakai kamera tablet sementara (kembali ke Sony di layar sambut). */
+async function useTabletFallback() {
+  try {
+    await camera.connectBrowser({ facing: S.tabletCam, fallback: true });
+    toast('Pakai kamera tablet dulu ya. Foto berikutnya diambil dari tablet.', 4000);
+  } catch (e) {
+    toast(e.message, 6000);
   }
 }
 
@@ -125,6 +140,16 @@ $('#startBtn').addEventListener('click', () => {
   resetSession();
   go('package');
 });
+// Kamera tablet yang dipakai sebagai cadangan dikembalikan ke Sony begitu sesi selesai (kalau Sony ada).
+enter.welcome = async () => {
+  if (camera.mode === 'browser' && camera.fallback && camSource(S) === 'sony') {
+    const d = await camera.knownDevice().catch(() => null);
+    if (d) {
+      log('Sesi selesai: kembali ke kamera Sony');
+      camera.connectUsb(d).catch((e) => log('Kembali ke Sony gagal: ' + e.message));
+    }
+  }
+};
 $('#gearBtn').addEventListener('click', () => go('adminPin'));
 $('#camPill').addEventListener('click', () => go('adminPin'));
 
@@ -373,8 +398,10 @@ leave.session = () => {
 };
 $('#shutterBtn').addEventListener('click', () => shootFlow());
 $('#endSessionBtn').addEventListener('click', () => endSession());
+$('#warnTablet').addEventListener('click', useTabletFallback);
 $('#warnConnect').addEventListener('click', async () => {
   try {
+    if (camSource(S) === 'tablet') return await camera.connectBrowser({ facing: S.tabletCam });
     await camera.connectKnownOrPick();
   } catch (e) {
     if (e.name !== 'NotFoundError') toast(e.message);

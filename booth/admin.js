@@ -3,6 +3,7 @@
 import { BUILTIN_FRAMES } from '../lib/frames.js';
 import { BUILTIN_FILTERS, identityHald, applyLut } from '../lib/filters.js';
 import { neighbor } from '../lib/camera-settings.js';
+import { camSource } from './store.js';
 
 const LOCK_KEY = 'photobooth.pinlock';
 const IDLE_MS = 2 * 60 * 1000;
@@ -505,6 +506,7 @@ export function initAdmin(ctx) {
   // ---------- kamera ----------
   let lvOn = false;
   function enterCamTab() {
+    renderCamSource();
     startAdminLv();
     renderCamSettings();
   }
@@ -527,6 +529,15 @@ export function initAdmin(ctx) {
 
   async function renderCamSettings() {
     const box = $('#camSettings');
+    const info = camera.browserInfo && camera.browserInfo();
+    if (info) {
+      box.innerHTML = '';
+      const div = Object.assign(document.createElement('div'), { className: 'empty' });
+      div.innerHTML = `<b></b><br>Pratinjau ${info.preview} · foto ${info.photo}${info.fullRes ? '' : ' (dari video)'}<br>Fokus, cahaya, dan warna diatur otomatis oleh tablet. Pastikan lampunya terang.`;
+      div.querySelector('b').textContent = info.label;
+      box.appendChild(div);
+      return;
+    }
     if (!camera.ready) {
       box.innerHTML = '<div class="empty">Sambungkan kamera dulu untuk melihat setelannya.</div>';
       return;
@@ -615,23 +626,45 @@ export function initAdmin(ctx) {
       toast('Tidak bisa menyalin. Tekan lama log lalu pilih Salin.');
     }
   });
-  $('#opConnect').addEventListener('click', async () => {
+  // Sumber kamera: Sony USB, kamera tablet (depan/belakang), atau demo.
+  function renderCamSource() {
+    const src = camSource(S);
+    for (const b of $$('#camSrcSeg button')) b.classList.toggle('sel', b.dataset.src === src);
+    $('#tabCamSeg').hidden = src !== 'tablet';
+    for (const b of $$('#tabCamSeg button')) b.classList.toggle('sel', b.dataset.face === (S.tabletCam || 'user'));
+    $('#opConnect').textContent = src === 'tablet' ? 'Buka kamera' : src === 'demo' ? 'Nyalakan demo' : 'Sambungkan USB';
+  }
+  async function connectSource() {
+    const src = camSource(S);
+    stopAdminLv();
     try {
-      S.demoCamera = false;
-      save();
-      await camera.connectKnownOrPick();
+      if (src === 'demo') camera.useDemo();
+      else if (src === 'tablet') await camera.connectBrowser({ facing: S.tabletCam });
+      else await camera.connectKnownOrPick();
     } catch (e) {
       if (e.name !== 'NotFoundError') toast(e.message, 6000);
     }
-  });
-  $('#opDemo').addEventListener('click', () => {
-    S.demoCamera = true;
-    save();
-    camera.useDemo();
-  });
+  }
+  for (const b of $$('#camSrcSeg button')) {
+    b.addEventListener('click', () => {
+      if (b.dataset.src === camSource(S) && camera.ready && !camera.fallback) return;
+      S.camSource = b.dataset.src;
+      S.demoCamera = b.dataset.src === 'demo';
+      save();
+      renderCamSource();
+      connectSource();
+    });
+  }
+  for (const b of $$('#tabCamSeg button')) {
+    b.addEventListener('click', () => {
+      S.tabletCam = b.dataset.face;
+      save();
+      renderCamSource();
+      connectSource();
+    });
+  }
+  $('#opConnect').addEventListener('click', connectSource);
   $('#opDisconnect').addEventListener('click', () => {
-    S.demoCamera = false;
-    save();
     stopAdminLv();
     camera.disconnectByOperator();
   });

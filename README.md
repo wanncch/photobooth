@@ -39,6 +39,13 @@ Booth bisa dipasang seperti aplikasi (PWA): buka `booth/` di Chrome tablet → m
 - Layar tablet dijaga tetap menyala selama booth terbuka, supaya Android tidak mematikan USB.
 - Setelan kamera yang disarankan: *JPEG Image Size* **S: 6.0M** (booth memakai maksimal 3000 px, jadi transfer jauh lebih cepat tanpa hasil yang beda), *Still Img. Save Dest.* **PC+Camera** dengan kartu SD terpasang (cadangan), *Smartphone Connection* **Off**, *USB Power Supply* **Off** kalau kamera memakai baterai dummy.
 
+### Kamera tablet (cadangan)
+
+- **Saat Sony bermasalah di tengah sesi:** di layar foto muncul tombol **Pakai kamera tablet**. Sekali ketuk, sesi lanjut pakai kamera depan tablet. Begitu sesi selesai dan Sony tercolok lagi, booth kembali ke Sony sendiri. Tombol ini bisa dimatikan di Panel admin → Kamera → *Kamera tablet sebagai cadangan*.
+- **Sebagai kamera utama:** Panel admin → Kamera → pilih **Tablet**, lalu **Kamera depan** atau **Kamera belakang**.
+- Foto diambil dengan resolusi penuh kamera tablet (ImageCapture di Chrome), bukan potongan video. Pertama kali dibuka, Chrome minta izin kamera: pilih **Izinkan**.
+- Fokus, cahaya, dan warna diatur otomatis oleh tablet, jadi pastikan lampunya terang.
+
 ### Tahap 2: QRIS + galeri online
 
 Setelah server dipasang ([panduan](server/PANDUAN.md)) dan diisi di panel admin:
