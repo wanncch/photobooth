@@ -996,6 +996,11 @@ function resetSession() {
   state.galleryCode = null;
 }
 
+// ---------- bisa dipasang sebagai aplikasi (PWA) ----------
+if ('serviceWorker' in navigator) {
+  navigator.serviceWorker.register('./sw.js').catch((e) => log('Service worker gagal: ' + e.message));
+}
+
 // ---------- panel admin (PIN) ----------
 initAdmin({
   $,

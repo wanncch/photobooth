@@ -1,0 +1,19 @@
+{
+  "name": "Potoo.inn Photobooth",
+  "short_name": "Potoo.inn",
+  "description": "Self photo booth: QRIS, kamera mirrorless, cetak & galeri online.",
+  "id": "./",
+  "start_url": "./",
+  "scope": "./",
+  "display": "fullscreen",
+  "display_override": ["fullscreen", "standalone"],
+  "orientation": "landscape",
+  "background_color": "#EDE7FF",
+  "theme_color": "#16131F",
+  "lang": "id",
+  "icons": [
+    { "src": "icons/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "icons/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "icons/maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}

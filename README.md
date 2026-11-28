@@ -29,6 +29,10 @@ sambungkan kamera USB atau pakai kamera demo, atur paket (menit, harga, jumlah c
 dan unggah filter HALD dari Lightroom (unduh HALD identitas → pasang preset di Lightroom → ekspor PNG ukuran asli → unggah).
 Pengaturan dan aset tersimpan di browser tablet.
 
+### Pasang sebagai aplikasi
+
+Booth bisa dipasang seperti aplikasi (PWA): buka `booth/` di Chrome tablet → menu ⋮ → **Instal aplikasi** (atau **Tambahkan ke layar utama**). Setelah dipasang, booth punya ikon sendiri, terbuka layar penuh dalam posisi landscape, dan tetap bisa dibuka walau internet putus (pembayaran QRIS dan galeri tetap butuh internet). Jangan buka di mode Samaran/Incognito, karena Chrome tidak mengizinkan pemasangan di sana.
+
 ### Tahap 2: QRIS + galeri online
 
 Setelah server dipasang ([panduan](server/PANDUAN.md)) dan diisi di panel admin:
