@@ -14,6 +14,7 @@ export const DEFAULTS = {
   afMs: 500,
   mirror: true,
   doneSeconds: 120,
+  extraPrintPrice: 5000,
   demoCamera: false,
   fullscreen: true,
   hiddenFrames: [],

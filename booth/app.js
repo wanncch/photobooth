@@ -7,7 +7,8 @@ import { BUILTIN_FILTERS, builtinLut, lutFromHald, identityHald, applyLut } from
 import { prepareFrame, composite, gradeToBlob, canvasToBlob, makeCanvas } from '../lib/compose.js';
 import { makeZip } from '../lib/zip.js';
 import { drawQr } from '../lib/qr.js';
-import { BoothServer, newGalleryCode, newOrderId, priceNumber, SIMULATOR_URL } from '../lib/server.js';
+import { BoothServer, newGalleryCode, priceNumber } from '../lib/server.js';
+import { QrisCheckout } from './qris.js';
 import { UploadQueue } from './uploader.js';
 import { initAdmin } from './admin.js';
 
@@ -221,9 +222,21 @@ $('#toPayBtn').addEventListener('click', () => go('pay'));
 
 // ---------- 4. bayar ----------
 // Mode QRIS: tagihan dibuat di server (Midtrans), tablet mengecek status tiap 3 detik.
-const PAY_MINUTES = 10;
-const pay = { orderId: null, poll: null, timer: null, deadline: 0, paid: false, qrUrl: '' };
 const useQris = () => S.payMode === 'qris' && server.ready;
+const payQris = new QrisCheckout({
+  server,
+  log,
+  toast,
+  active: () => state.screen === 'pay',
+  el: { frame: $('#payQrFrame'), canvas: $('#payQr'), img: $('#payQrImg'), msg: $('#payQrMsg'), timer: $('#payTimer'), status: $('#payStatus'), retry: $('#payRetryBtn'), sandbox: $('#paySandbox'), simBtn: $('#paySimBtn') },
+  onPaid: (orderId) => {
+    state.payment = { orderId, amount: priceNumber(state.pkg.price) };
+    payQris.status('Pembayaran diterima! Siap-siap foto ya', 'okay');
+    setTimeout(() => {
+      if (state.screen === 'pay') go('session');
+    }, 1500);
+  },
+});
 enter.pay = async () => {
   $('#sumPackage').textContent = `${state.pkg.minutes} menit`;
   $('#sumFrame').textContent = state.frame.name;
@@ -234,129 +247,12 @@ enter.pay = async () => {
   $('#payTest').hidden = qris;
   $('#payQris').hidden = !qris;
   if (S.payMode === 'qris' && !server.ready) log('Mode QRIS dipilih tapi URL/kode server belum diisi: memakai mode uji');
-  if (qris) await startCharge();
-};
-leave.pay = () => {
-  const id = pay.orderId;
-  stopPay();
-  if (id && !pay.paid) server.call('cancel', { orderId: id }).catch(() => {});
-  pay.orderId = null;
-};
-$('#skipPayBtn').addEventListener('click', () => go('session'));
-$('#payRetryBtn').addEventListener('click', () => {
-  if (pay.orderId) server.call('cancel', { orderId: pay.orderId }).catch(() => {});
-  startCharge();
-});
-$('#paySimBtn').addEventListener('click', async () => {
-  try {
-    await navigator.clipboard.writeText(pay.qrUrl);
-    toast('Link QR tersalin. Tempel di simulator Midtrans.');
-  } catch {
-    toast(pay.qrUrl, 15000);
-  }
-  window.open(SIMULATOR_URL, '_blank');
-});
-function stopPay() {
-  clearTimeout(pay.poll);
-  clearInterval(pay.timer);
-  pay.poll = pay.timer = null;
-}
-function payStatus(text, cls = '') {
-  const el = $('#payStatus');
-  el.textContent = text;
-  el.className = 'paystatus ' + cls;
-}
-function qrFrameState(st, msg = '') {
-  const f = $('#payQrFrame');
-  f.classList.toggle('loading', st === 'loading');
-  f.classList.toggle('dim', st === 'dim');
-  $('#payQrMsg').textContent = msg;
-}
-async function startCharge() {
-  stopPay();
-  pay.paid = false;
-  pay.orderId = null;
-  $('#payRetryBtn').hidden = true;
-  $('#paySandbox').hidden = true;
-  $('#payQrImg').hidden = true;
-  $('#payQr').hidden = false;
-  $('#payTimer').textContent = `Berlaku ${PAY_MINUTES}:00`;
-  qrFrameState('loading', 'Membuat QR…');
-  payStatus('Sebentar ya, QR sedang dibuat');
   const amount = priceNumber(state.pkg.price);
   $('#payAmount').textContent = amount ? rupiah(amount) : '';
-  if (!amount) {
-    qrFrameState('dim', 'Harga belum diatur');
-    return payStatus('Harga paket belum diisi angka. Panggil operator ya.', 'err');
-  }
-  const orderId = newOrderId();
-  pay.orderId = orderId;
-  try {
-    const r = await server.call('charge', { orderId, amount, item: `Photobooth ${state.pkg.minutes} menit`, itemId: state.pkg.id });
-    if (state.screen !== 'pay' || pay.orderId !== orderId) return; // pelanggan sudah kembali
-    pay.qrUrl = r.qrUrl || '';
-    if (r.qrString) {
-      drawQr($('#payQr'), r.qrString, { px: 600 });
-    } else if (r.qrUrl) {
-      $('#payQr').hidden = true;
-      const img = $('#payQrImg');
-      img.src = r.qrUrl;
-      img.hidden = false;
-    } else throw new Error('Midtrans tidak mengirim QR');
-    qrFrameState('ok');
-    $('#paySandbox').hidden = !r.sandbox || !pay.qrUrl;
-    payStatus('Scan pakai aplikasi bank atau e-wallet apa pun');
-    log(`QRIS dibuat: ${orderId} ${rupiah(amount)}${r.sandbox ? ' (sandbox)' : ''}`);
-    pay.deadline = Date.now() + PAY_MINUTES * 60000;
-    pay.timer = setInterval(tickPay, 1000);
-    pay.poll = setTimeout(pollPay, 3000);
-  } catch (e) {
-    if (pay.orderId !== orderId) return;
-    log('Gagal membuat QRIS: ' + e.message);
-    qrFrameState('dim', 'QR gagal dibuat');
-    payStatus('Gagal membuat QR: ' + e.message, 'err');
-    $('#payRetryBtn').hidden = false;
-  }
-}
-function tickPay() {
-  const left = (pay.deadline - Date.now()) / 1000;
-  $('#payTimer').textContent = `Berlaku ${fmt(left)}`;
-  if (left <= 0) {
-    if (pay.orderId) server.call('cancel', { orderId: pay.orderId }).catch(() => {});
-    payExpired('Waktu bayar habis. Buat QR baru ya.');
-  }
-}
-async function pollPay() {
-  const id = pay.orderId;
-  if (state.screen !== 'pay' || !id || pay.paid) return;
-  try {
-    const r = await server.call('status', { orderId: id }, { timeout: 15000 });
-    if (id !== pay.orderId || pay.paid) return;
-    if (r.status === 'settlement' || r.status === 'capture') return payDone(id);
-    if (['expire', 'cancel', 'deny', 'failure'].includes(r.status)) return payExpired('QR sudah tidak berlaku. Buat QR baru ya.');
-  } catch (e) {
-    log('Cek status bayar gagal: ' + e.message);
-  }
-  if (id === pay.orderId && !pay.paid) pay.poll = setTimeout(pollPay, 3000);
-}
-function payExpired(msg) {
-  stopPay();
-  $('#payTimer').textContent = 'Kedaluwarsa';
-  qrFrameState('dim', 'Tidak berlaku');
-  payStatus(msg, 'err');
-  $('#payRetryBtn').hidden = false;
-}
-function payDone(orderId) {
-  pay.paid = true;
-  stopPay();
-  state.payment = { orderId, amount: priceNumber(state.pkg.price) };
-  log(`Pembayaran diterima: ${orderId}`);
-  qrFrameState('dim', '✓ Lunas');
-  payStatus('Pembayaran diterima! Siap-siap foto ya', 'okay');
-  setTimeout(() => {
-    if (state.screen === 'pay') go('session');
-  }, 1500);
-}
+  if (qris) await payQris.start({ amount, item: `Photobooth ${state.pkg.minutes} menit`, itemId: state.pkg.id });
+};
+leave.pay = () => payQris.close();
+$('#skipPayBtn').addEventListener('click', () => go('session'));
 
 // ---------- 5. sesi foto ----------
 // Satu jam sesi: mulai saat jepretan pertama, terus jalan sampai layar edit selesai.
@@ -851,7 +747,11 @@ async function midBitmap(shot) {
   return shot.mid;
 }
 let doneInt = null;
+let doneLeft = 0;
 enter.done = async () => {
+  $('#extraPrintBtn').hidden = !extraUnit();
+  $('#extraPriceLbl').textContent = rupiah(extraUnit());
+  $('#extraPrintBtn').disabled = true;
   stopClockLoop();
   $('#doneTimerPill').style.visibility = 'hidden';
   $('#printCount').textContent = state.pkg.prints;
@@ -864,24 +764,96 @@ enter.done = async () => {
   if (state.finalUrl) URL.revokeObjectURL(state.finalUrl);
   state.finalUrl = URL.createObjectURL(state.finalBlob);
   drawInto($('#finalPreview'), full, 480, 720);
-  for (const id of ['#printBtn', '#dlFramedBtn', '#dlZipBtn']) $(id).disabled = false;
+  for (const id of ['#printBtn', '#dlFramedBtn', '#dlZipBtn', '#extraPrintBtn']) $(id).disabled = false;
   startGalleryUpload(lut);
   // foto siap: beri waktu singkat untuk cetak/unduh, lalu kembali ke awal
-  let left = Number(S.doneSeconds) || 120;
+  doneLeft = Number(S.doneSeconds) || 120;
   const pill = $('#doneTimerPill');
-  const show = () => ($('#doneTimer').textContent = fmt(left));
+  const show = () => ($('#doneTimer').textContent = fmt(doneLeft));
   show();
   pill.style.visibility = 'visible';
   clearInterval(doneInt);
   doneInt = setInterval(() => {
-    if (state.zipping) return; // tunggu ZIP selesai dibuat
-    left--;
+    if (state.zipping || extra.open) return; // tunggu ZIP selesai / pelanggan sedang tambah cetak
+    doneLeft--;
     show();
-    pill.classList.toggle('low', left <= 20);
-    if (left <= 0) finish();
+    pill.classList.toggle('low', doneLeft <= 20);
+    if (doneLeft <= 0) finish();
   }, 1000);
 };
-leave.done = () => clearInterval(doneInt);
+leave.done = () => {
+  clearInterval(doneInt);
+  closeExtra();
+};
+
+// ---------- tambah cetak (bayar QRIS per lembar) ----------
+const EXTRA_MAX = 10;
+const extra = { open: false, qty: 1 };
+const extraUnit = () => Math.max(0, Number(S.extraPrintPrice) || 0);
+const extraQris = new QrisCheckout({
+  server,
+  log,
+  toast,
+  active: () => extra.open && state.screen === 'done',
+  el: { frame: $('#extraQrFrame'), canvas: $('#extraQr'), img: $('#extraQrImg'), msg: $('#extraQrMsg'), timer: $('#extraTimer'), status: $('#extraStatus'), retry: $('#extraRetry'), sandbox: $('#extraSandbox'), simBtn: $('#extraSim') },
+  onPaid: () => {
+    const n = extra.qty;
+    extraQris.status(`Pembayaran diterima! Mencetak ${n} lembar…`, 'okay');
+    setTimeout(() => {
+      closeExtra();
+      printCopies(n);
+      log(`Cetak tambahan ${n} lembar (lunas)`);
+    }, 1200);
+  },
+});
+function renderExtra() {
+  const unit = extraUnit();
+  $('#extraUnit').textContent = rupiah(unit);
+  $('#extraQty').textContent = extra.qty;
+  $('#extraTotal').textContent = rupiah(unit * extra.qty);
+  $('#extraMinus').disabled = extra.qty <= 1;
+  $('#extraPlus').disabled = extra.qty >= EXTRA_MAX;
+  $('#extraConfirm').textContent = useQris() ? 'Bayar pakai QRIS →' : 'Cetak sekarang (mode uji)';
+}
+function openExtra() {
+  if (!state.finalUrl || !extraUnit()) return;
+  extra.open = true;
+  extra.qty = 1;
+  $('#extraChoose').hidden = false;
+  $('#extraPay').hidden = true;
+  $('#extraOverlay').hidden = false;
+  renderExtra();
+}
+function closeExtra() {
+  extraQris.close();
+  $('#extraOverlay').hidden = true;
+  if (extra.open) doneLeft = Math.max(doneLeft, 30); // beri waktu ambil cetakan
+  extra.open = false;
+}
+$('#extraPrintBtn').addEventListener('click', openExtra);
+$('#extraMinus').addEventListener('click', () => {
+  extra.qty = Math.max(1, extra.qty - 1);
+  renderExtra();
+});
+$('#extraPlus').addEventListener('click', () => {
+  extra.qty = Math.min(EXTRA_MAX, extra.qty + 1);
+  renderExtra();
+});
+$('#extraCancel').addEventListener('click', closeExtra);
+$('#extraBack').addEventListener('click', closeExtra);
+$('#extraConfirm').addEventListener('click', () => {
+  const n = extra.qty;
+  if (!useQris()) {
+    closeExtra();
+    printCopies(n);
+    log(`Cetak tambahan ${n} lembar (mode uji, tanpa bayar)`);
+    return;
+  }
+  $('#extraChoose').hidden = true;
+  $('#extraPay').hidden = false;
+  $('#extraPayAmount').textContent = rupiah(extraUnit() * n);
+  extraQris.start({ amount: extraUnit() * n, item: `Cetak tambahan ${n} lembar`, itemId: 'cetak' });
+});
 
 // ---------- unggah ke Google Drive + QR galeri ----------
 const uploads = new UploadQueue(server, log);
@@ -963,16 +935,19 @@ function download(blob, name) {
     a.remove();
   }, 4000);
 }
-$('#printBtn').addEventListener('click', () => {
+/** Cetak n lembar foto berframe (satu halaman 4R per lembar). */
+function printCopies(n) {
   const area = $('#printArea');
   area.innerHTML = '';
-  for (let i = 0; i < (Number(state.pkg.prints) || 1); i++) {
+  for (let i = 0; i < n; i++) {
     const img = document.createElement('img');
     img.src = state.finalUrl;
     area.appendChild(img);
   }
+  toast(`Mencetak ${n} lembar…`);
   setTimeout(() => window.print(), 300);
-});
+}
+$('#printBtn').addEventListener('click', () => printCopies(Number(state.pkg.prints) || 1));
 $('#dlFramedBtn').addEventListener('click', () => download(state.finalBlob, `photobooth-${stamp()}-frame.jpg`));
 $('#dlZipBtn').addEventListener('click', async () => {
   const btn = $('#dlZipBtn');

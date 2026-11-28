@@ -251,7 +251,8 @@ export function initAdmin(ctx) {
       save();
       renderStepper(el);
     };
-    el.replaceChildren(stepRow(el.dataset.label, el.dataset.note, `${v}${el.dataset.unit}`, () => set(v - inc), () => set(v + inc), { minusOff: v <= min, plusOff: v >= max }));
+    const shown = el.dataset.fmt === 'rupiah' ? (v ? rupiah(v) : 'Mati') : `${v}${el.dataset.unit}`;
+    el.replaceChildren(stepRow(el.dataset.label, el.dataset.note, shown, () => set(v - inc), () => set(v + inc), { minusOff: v <= min, plusOff: v >= max }));
   }
   function switchBtn(on, label, onChange) {
     const b = document.createElement('button');

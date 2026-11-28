@@ -34,6 +34,7 @@ Pengaturan dan aset tersimpan di browser tablet.
 Setelah server dipasang ([panduan](server/PANDUAN.md)) dan diisi di panel admin:
 - **Bayar:** tablet membuat tagihan QRIS lewat server, lalu mengecek status tiap 3 detik. QR berlaku 10 menit. Kalau pelanggan kembali atau QR kedaluwarsa, tagihan dibatalkan. Mode Sandbox memakai simulator Midtrans.
 - **Galeri:** di layar hasil muncul QR. Foto berframe dan semua foto satuan (sudah difilter) diunggah ke folder Google Drive per sesi di latar belakang. Kalau internet putus, unggahan dicoba ulang otomatis.
+- **Tambah cetak:** di layar hasil pelanggan bisa memilih tambah 1–10 lembar (harga per lembar diatur di panel admin, bawaan Rp 5.000). Setelah QRIS lunas, dialog cetak langsung terbuka dengan jumlah lembar yang dibeli. Di mode uji, langsung dicetak tanpa bayar.
 - **Hapus otomatis:** server menghapus folder sesi yang umurnya lebih dari 3 hari (dicek tiap jam).
 
 ## Cara pakai Tes Kamera

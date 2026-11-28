@@ -181,6 +181,7 @@
       <div class="done-cols">
         <div class="actions">
           <button class="btn lime" id="printBtn"><span>Cetak (<span id="printCount">1</span> lembar)</span></button>
+          <button class="btn sun" id="extraPrintBtn" style="white-space: nowrap"><span>＋ Tambah cetak · <span id="extraPriceLbl">Rp 5.000</span></span></button>
           <button class="btn" id="dlFramedBtn">Unduh foto berframe</button>
           <button class="btn" id="dlZipBtn">Unduh semua foto (ZIP)</button>
           <div class="progress" id="zipProgress"><i></i></div>
@@ -192,6 +193,26 @@
           <span class="upstat" id="uploadStatus">Menyiapkan…</span>
           <span class="muted" style="font-size: 13px">Link aktif 3 hari</span>
         </div>
+      </div>
+    </div>
+  </div>
+  <div class="overlay" id="extraOverlay" hidden>
+    <div class="dialog xdialog" role="dialog" aria-modal="true" aria-labelledby="extraTitle">
+      <b class="disp dtitle" id="extraTitle">Tambah cetak</b>
+      <div class="xstate" id="extraChoose">
+        <span class="dtext"><span id="extraUnit">Rp 5.000</span> per lembar 4R. Mau cetak berapa lembar lagi?</span>
+        <div class="qtyrow"><button class="qbtn" id="extraMinus" aria-label="Kurangi jumlah cetak">−</button><b class="disp qval" id="extraQty" aria-live="polite">1</b><button class="qbtn" id="extraPlus" aria-label="Tambah jumlah cetak">+</button></div>
+        <span class="xtotal">Total <b class="disp" id="extraTotal">Rp 5.000</b></span>
+        <div class="drow"><button class="btn" id="extraCancel">Batal</button><button class="btn lime" id="extraConfirm" style="flex: 1.4">Bayar pakai QRIS →</button></div>
+      </div>
+      <div class="xstate" id="extraPay" hidden>
+        <div class="row" style="justify-content: center; gap: 10px"><span class="pill disp" style="background: var(--ink); color: #fff; letter-spacing: .18em; font-size: 18px">QRIS</span><span class="pill" id="extraTimer">Berlaku 10:00</span></div>
+        <div class="qr-frame small" id="extraQrFrame"><canvas id="extraQr" width="300" height="300"></canvas><img id="extraQrImg" alt="QRIS" hidden><div class="qr-msg" id="extraQrMsg">Membuat QR…</div></div>
+        <b class="disp" style="font-size: 32px" id="extraPayAmount"></b>
+        <span class="paystatus" id="extraStatus">Scan pakai aplikasi bank atau e-wallet apa pun</span>
+        <button class="btn sm lime" id="extraRetry" hidden>Buat QR baru</button>
+        <div class="sandbox" id="extraSandbox" hidden><span><b>SANDBOX</b> · bayar lewat simulator, jangan pakai aplikasi asli</span><button class="btn sm" id="extraSim">Salin link QR &amp; buka simulator</button></div>
+        <button class="linkbtn" id="extraBack">Batal</button>
       </div>
     </div>
   </div>
@@ -250,6 +271,7 @@
           <div class="stepper" data-step="maxShots" data-min="1" data-max="12" data-inc="1" data-unit="" data-label="Foto per putaran" data-note="Lewat dari ini muncul pop up Ulangi/Lanjut"></div>
           <div class="stepper" data-step="countdown" data-min="0" data-max="10" data-inc="1" data-unit=" dtk" data-label="Hitung mundur" data-note="Jepret biasa dan timer otomatis"></div>
           <div class="stepper" data-step="doneSeconds" data-min="30" data-max="600" data-inc="10" data-unit=" dtk" data-label="Layar hasil" data-note="Lalu kembali ke layar awal"></div>
+          <div class="stepper" data-step="extraPrintPrice" data-min="0" data-max="50000" data-inc="1000" data-fmt="rupiah" data-label="Harga tambah cetak" data-note="Per lembar, bayar QRIS di layar hasil. 0 = fitur dimatikan"></div>
         </section>
         <section class="acard"><h2 class="disp">Teks di frame</h2><span class="asub">Muncul di bawah foto berframe</span>
           <label class="field">Nama booth<input data-set="boothName"></label>

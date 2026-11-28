@@ -311,3 +311,14 @@ a.btn { text-decoration: none; color: var(--ink); }
 .frow .rename { justify-content: flex-start; }
 .frow .rename input { flex: 1 1 160px; }
 .fcard .row:last-child { flex-wrap: wrap; }
+.btn.sun { background: var(--sun); }
+.xdialog { width: 600px; gap: 16px; padding: 28px 32px; }
+.xstate { width: 100%; display: flex; flex-direction: column; align-items: center; gap: 14px; }
+.xstate[hidden] { display: none; }
+.qtyrow { display: flex; align-items: center; gap: 22px; }
+.qbtn { width: 72px; height: 72px; border-radius: 50%; border: 3px solid var(--ink); background: #fff; box-shadow: 4px 4px 0 var(--ink); font: 800 34px 'Plus Jakarta Sans', sans-serif; color: var(--ink); padding: 0; }
+.qbtn:disabled { opacity: .35; }
+.qval { min-width: 110px; text-align: center; font-size: 86px; line-height: 1; }
+.xtotal { font-size: 20px; font-weight: 700; color: var(--muted); }
+.xtotal b { font-size: 34px; color: var(--ink); margin-left: 6px; }
+.qr-frame.small { width: 240px; height: 240px; }
