@@ -162,7 +162,8 @@ async function getFrame(def) {
 async function allFrameDefs({ includeHidden = false } = {}) {
   const uploads = await listAssets('frame').catch(() => []);
   const hidden = new Set(S.hiddenFrames || []);
-  const builtins = BUILTIN_FRAMES.filter((f) => includeHidden || !hidden.has(f.id)).map((f) => ({ id: f.id, name: f.name, kind: 'builtin', cats: f.cats }));
+  const deleted = new Set(S.deletedFrames || []);
+  const builtins = BUILTIN_FRAMES.filter((f) => !deleted.has(f.id) && (includeHidden || !hidden.has(f.id))).map((f) => ({ id: f.id, name: f.name, kind: 'builtin', cats: f.cats }));
   const ups = uploads.filter((a) => includeHidden || !hidden.has(a.id));
   return [...ups.map((a) => ({ id: a.id, name: a.name, kind: 'upload', blob: a.blob, cats: ['upload'] })), ...builtins];
 }
@@ -1040,7 +1041,14 @@ initAdmin({
   bindTexts,
   screen: () => state.screen,
   logText: () => logLines.join('\n'),
-  assets: { list: (t) => listAssets(t).catch(() => []), remove: (id) => deleteAsset(id) },
+  assets: {
+    list: (t) => listAssets(t).catch(() => []),
+    remove: (id) => deleteAsset(id),
+    async rename(id, type, name) {
+      const a = (await listAssets(type)).find((x) => x.id === id);
+      if (a) await putAsset({ ...a, name });
+    },
+  },
   frames: {
     get: (def) => getFrame(def),
     clearCache: () => frameCache.clear(),

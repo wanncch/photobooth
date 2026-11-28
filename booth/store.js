@@ -21,6 +21,7 @@ export const DEFAULTS = {
   serverKey: '',
   payMode: 'test',
   hiddenFilters: [],
+  deletedFrames: [],
   autoLock: true,
   pinHash: '',
   pinSalt: '',

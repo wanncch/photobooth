@@ -282,12 +282,44 @@ export function initAdmin(ctx) {
   }
 
   // ---------- frame ----------
+  function miniBtn(label, onClick) {
+    const b = Object.assign(document.createElement('button'), { className: 'mini', textContent: label });
+    b.addEventListener('click', onClick);
+    return b;
+  }
+  /** Ganti nama di tempat: judul diganti kolom isian + tombol Simpan. */
+  function inlineRename(holder, nameEl, current, onSave) {
+    const box = document.createElement('div');
+    box.className = 'rename';
+    const input = Object.assign(document.createElement('input'), { value: current, maxLength: 40 });
+    input.setAttribute('aria-label', 'Nama baru');
+    const ok = miniBtn('Simpan', async () => {
+      const v = input.value.trim();
+      if (!v) return input.focus();
+      ok.disabled = true;
+      await onSave(v);
+    });
+    const cancel = miniBtn('Batal', () => box.replaceWith(nameEl));
+    input.addEventListener('keydown', (e) => e.key === 'Enter' && ok.click());
+    box.append(input, ok, cancel);
+    nameEl.replaceWith(box);
+    input.focus();
+    input.select();
+  }
   async function renderFrames() {
     const grid = $('#frameGrid');
     grid.innerHTML = '';
     const hidden = new Set(S.hiddenFrames || []);
+    const deleted = new Set(S.deletedFrames || []);
     const ups = await assets.list('frame');
-    const defs = [...BUILTIN_FRAMES.map((f) => ({ id: f.id, name: f.name, kind: 'builtin' })), ...ups.map((a) => ({ id: a.id, name: a.name, kind: 'upload', blob: a.blob }))];
+    const defs = [
+      ...ups.map((a) => ({ id: a.id, name: a.name, kind: 'upload', blob: a.blob })),
+      ...BUILTIN_FRAMES.filter((f) => !deleted.has(f.id)).map((f) => ({ id: f.id, name: f.name, kind: 'builtin' })),
+    ];
+    const bar = $('#frameRestore');
+    bar.hidden = !deleted.size;
+    $('#frameRestoreText').textContent = `${deleted.size} frame bawaan sudah dihapus dari daftar.`;
+    $('#frameCount').textContent = `${defs.length} frame · ${defs.filter((d) => !hidden.has(d.id)).length} tampil untuk pelanggan`;
     for (const def of defs) {
       const card = document.createElement('div');
       const on = !hidden.has(def.id);
@@ -316,20 +348,41 @@ export function initAdmin(ctx) {
         }),
       );
       card.append(c, name, meta);
+      const acts = document.createElement('div');
+      acts.className = 'row';
       if (def.kind === 'upload') {
         card.appendChild(Object.assign(document.createElement('span'), { className: 'tag', textContent: 'Unggahan' }));
-        const del = Object.assign(document.createElement('button'), { className: 'mini', textContent: 'Hapus' });
-        del.addEventListener('click', async () => {
-          if (!confirmTwice(del)) return;
-          await assets.remove(def.id);
-          renderFrames();
-        });
-        row.appendChild(del);
+        acts.appendChild(
+          miniBtn('Ubah nama', () =>
+            inlineRename(card, name, def.name, async (v) => {
+              await assets.rename(def.id, 'frame', v);
+              renderFrames();
+            }),
+          ),
+        );
       }
-      card.appendChild(row);
+      const del = miniBtn('Hapus', async () => {
+        if (!confirmTwice(del)) return;
+        if (def.kind === 'upload') await assets.remove(def.id);
+        else {
+          S.deletedFrames = [...new Set([...(S.deletedFrames || []), def.id])];
+          S.hiddenFrames = (S.hiddenFrames || []).filter((x) => x !== def.id);
+          save();
+        }
+        log(`Frame "${def.name}" dihapus`);
+        renderFrames();
+      });
+      acts.appendChild(del);
+      card.append(row, acts);
       grid.appendChild(card);
     }
   }
+  $('#frameRestoreBtn').addEventListener('click', () => {
+    S.deletedFrames = [];
+    save();
+    log('Semua frame bawaan dipulihkan');
+    renderFrames();
+  });
   /** Tombol hapus perlu diketuk dua kali (tanpa dialog browser). */
   function confirmTwice(btn) {
     if (btn.dataset.armed) return true;
@@ -395,15 +448,24 @@ export function initAdmin(ctx) {
       if (f.id === 'asli') fn.appendChild(Object.assign(document.createElement('small'), { textContent: 'selalu ada', style: 'font-weight: 600; color: var(--muted)' }));
       row.append(canvas, fn);
       if (f.up) {
-        const del = Object.assign(document.createElement('button'), { className: 'mini', textContent: 'Hapus' });
-        del.style.minHeight = '44px';
-        del.addEventListener('click', async () => {
+        const nameEl = fn.firstChild;
+        const ren = miniBtn('Ubah nama', () =>
+          inlineRename(fn, nameEl, f.name, async (v) => {
+            await assets.rename(f.id, 'filter', v);
+            renderFilterList();
+          }),
+        );
+        const del = miniBtn('Hapus', async () => {
           if (!confirmTwice(del)) return;
           await assets.remove(f.id);
           filters.forget(f.id);
+          S.hiddenFilters = (S.hiddenFilters || []).filter((x) => x !== f.id);
+          save();
+          log(`Filter "${f.name}" dihapus`);
           renderFilterList();
         });
-        row.appendChild(del);
+        for (const b of [ren, del]) b.style.minHeight = '44px';
+        row.append(ren, del);
       }
       if (f.id !== 'asli') {
         row.appendChild(

@@ -12,7 +12,7 @@ Aplikasi photobooth self-service berbasis web yang mengontrol kamera mirrorless 
 | `lib/sony.js` | Perintah Sony PC Remote: handshake, tombol rana, foto menunggu (0xD215), tujuan simpan (0xD222), live view |
 | `lib/filters.js` | Filter LUT 3D: 5 filter bawaan + HALD dari preset Lightroom |
 | `lib/frames.js` | Deteksi slot otomatis dari PNG transparan (Canva) |
-| `lib/frame-designs.js` | 13 frame bawaan 4R (Grid, Strip, Foto besar, Wedding & acara). Teks diambil dari nama booth/acara dan tanggal |
+| `lib/frame-designs.js`, `lib/frame-trends.js`, `lib/frame-kit.js` | 31 frame bawaan 4R: 18 gaya kekinian (strip 4-cut ala Korea, pita coquette, film vintage, kotak catur, tiket bioskop, gingham, groovy 70-an, Y2K, komik, scrapbook, koran, sampul majalah, instax, polaroid miring, Natal, Tahun Baru, Wisuda, Hari Raya) + 13 klasik. Slot bisa miring atau berbentuk lengkung. Teks diambil dari nama booth/acara dan tanggal. Di panel admin, frame bisa disembunyikan, dihapus (bawaan bisa dipulihkan), dan unggahan bisa diganti nama |
 | `lib/compose.js` | Gabung foto + filter + frame (4R 1200×1800) |
 | `lib/zip.js` | Membuat ZIP di browser |
 | `lib/qr.js` | Pembuat QR Code tanpa pustaka luar (QR bayar & QR galeri) |

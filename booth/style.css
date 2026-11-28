@@ -304,3 +304,10 @@ a.btn { text-decoration: none; color: var(--ink); }
 .qr-card canvas { width: 220px; height: 220px; image-rendering: pixelated; }
 .upstat { font-weight: 700; font-size: 15px; }
 .upstat.okay { color: #13744A; }
+.restorebar { display: flex; align-items: center; gap: 14px; padding: 10px 14px 10px 18px; background: #FFF4C2; border: 2.5px solid var(--ink); border-radius: 16px; font-weight: 700; }
+.restorebar span { flex: 1; }
+.rename { display: flex; flex-wrap: wrap; gap: 6px; justify-content: center; align-items: center; width: 100%; }
+.rename input { flex: 1 1 100%; min-width: 0; min-height: 40px; box-sizing: border-box; padding: 0 10px; border: 2.5px solid var(--ink); border-radius: 10px; font: 600 15px 'Plus Jakarta Sans', sans-serif; }
+.frow .rename { justify-content: flex-start; }
+.frow .rename input { flex: 1 1 160px; }
+.fcard .row:last-child { flex-wrap: wrap; }
